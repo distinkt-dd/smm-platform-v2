@@ -1,14 +1,30 @@
-import type { MessageRole } from '../../../generated/prisma/enums.js';
+import type {
+  AttachmentKind,
+  MessageRole,
+  WorkType,
+} from '../../../generated/prisma/enums.js';
 
 /**
- * Поля диалога, которые видит клиент. `user_id` и `client_id` — внутренние:
- * владелец проверяется на сервере, а `client_id` нужен только для повторов.
+ * Поля диалога, которые видит клиент. `userId` — внутренняя связь: владелец
+ * проверяется на сервере и наружу не отдаётся.
  */
 export type DialogSummary = {
   id: string;
   title: string;
+  description: string | null;
+  workType: WorkType;
   createdAt: Date;
   updatedAt: Date;
+};
+
+/** Вложение в ответе API: `url` — относительный путь защищённой выдачи файла. */
+export type AttachmentSummary = {
+  id: string;
+  kind: AttachmentKind;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  url: string;
 };
 
 /** Поля сообщения, которые видит клиент. */
@@ -17,31 +33,76 @@ export type ChatMessage = {
   role: MessageRole;
   text: string;
   createdAt: Date;
+  attachments: AttachmentSummary[];
 };
 
-/** Диалог вместе с первым сообщением: их создаёт один запрос. */
-export type CreatedDialog = {
-  dialog: DialogSummary;
-  message: ChatMessage;
-};
-
-/** Данные первого сообщения; `clientId` защищает создание от повтора. */
-export type CreateDialogInput = {
+/** То, что читает репозиторий: URL добавляет прикладной слой. */
+export type StoredMessage = {
+  id: string;
+  role: MessageRole;
   text: string;
-  clientId: string;
+  createdAt: Date;
+  attachments: Array<Omit<AttachmentSummary, 'url'>>;
 };
 
-/** Данные следующего сообщения в уже открытом диалоге. */
-export type CreateMessageInput = CreateDialogInput;
+/** Данные создания диалога: название, необязательное описание и тип работы. */
+export type CreateDialogInput = {
+  title: string;
+  description: string | null;
+  workType: WorkType;
+};
+
+/** Изменяемые поля диалога; отсутствующее поле остаётся прежним. */
+export type UpdateDialogInput = {
+  title?: string;
+  description?: string | null;
+  workType?: WorkType;
+};
 
 /**
- * Результат создания диалога: `replayed` отличает новую запись от повтора с
- * тем же `clientId`. По нему HTTP-слой решает, отдать `201` или `200`.
+ * Загруженный файл после multer. Содержимое держится в памяти: файлы
+ * сохраняются на диск только после проверки лимитов.
  */
-export type CreateDialogResult = CreatedDialog & { replayed: boolean };
+export type UploadedAttachment = {
+  buffer: Buffer;
+  fileName: string;
+  mimeType: string;
+  size: number;
+};
+
+/** Файлы сообщения: фото отдельным полем, остальные — списком. */
+export type MessageUploads = {
+  photo?: UploadedAttachment;
+  files: UploadedAttachment[];
+};
+
+/** Строка вложения, подготовленная к записи: файл уже на диске. */
+export type PreparedAttachment = {
+  id: string;
+  kind: AttachmentKind;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  storageKey: string;
+};
 
 /** Результат отправки сообщения: `replayed` — запись уже была сохранена. */
 export type CreateMessageResult = {
   message: ChatMessage;
   replayed: boolean;
+};
+
+/** То же для репозитория: путь файла добавляет прикладной слой. */
+export type StoredMessageResult = {
+  message: StoredMessage;
+  replayed: boolean;
+};
+
+/** Метаданные файла для выдачи по защищённому маршруту. */
+export type AttachmentDownload = {
+  fileName: string;
+  mimeType: string;
+  size: number;
+  kind: AttachmentKind;
+  storageKey: string;
 };

@@ -2,12 +2,19 @@ import { createAsyncThunk } from "@reduxjs/toolkit";
 import { ApiHttpError, ApiNetworkError } from "../../../../shared/api/api";
 import { ValidationError } from "../../../../shared/lib/validate";
 import {
-    addMessage,
     createDialog,
+    deleteDialog,
     listDialogs,
     listMessages,
+    sendMessage,
+    updateDialog,
 } from "../../api/chat-api";
-import type { ChatMessage, DialogSummary } from "../../api/types";
+import type {
+    ChatMessage,
+    DialogRequest,
+    DialogSummary,
+    SendMessageRequest,
+} from "../../api/types";
 
 export type ChatRequestError =
     | { kind: "validation"; message: string; fields: Record<string, string> }
@@ -44,7 +51,7 @@ const createChatThunk = createAsyncThunk.withTypes<{
 /**
  * Что показать после загрузки экрана: список диалогов, открытый последний
  * диалог и его история. `dialogMissing` — последний диалог успели удалить:
- * экран предлагает начать новый, а не показывает ошибку загрузки.
+ * экран предлагает создать новый, а не показывает ошибку загрузки.
  */
 export type LoadChatResult = {
     dialogs: DialogSummary[];
@@ -102,41 +109,64 @@ export const loadChatThunk = createChatThunk<LoadChatResult, void>(
     },
 );
 
-/** Данные отправки: открытый диалог (`null` — первый) и UUID попытки. */
-export type SendMessageInput = {
-    dialogId: string | null;
-    text: string;
-    clientId: string;
+/** Открывает выбранный диалог из списка и заменяет историю. */
+export type OpenDialogResult = {
+    dialogId: string;
+    messages: ChatMessage[];
 };
 
-/**
- * Результат отправки. Новый диалог приходит целиком — им начинается лента;
- * для следующего сообщения возвращается только оно.
- */
-export type SendMessageResult = {
-    dialog: DialogSummary | null;
-    message: ChatMessage;
-};
-
-/**
- * Отправляет текст в открытый диалог или создаёт новый вместе с первым
- * сообщением. Решение о маршруте принимает вызывающий код: экран берёт `id`
- * диалога из состояния.
- */
-export const sendMessageThunk = createChatThunk<
-    SendMessageResult,
-    SendMessageInput
->("chat/send", async ({ dialogId, text, clientId }, { rejectWithValue }) => {
+export const openDialogThunk = createChatThunk<
+    OpenDialogResult,
+    { dialogId: string }
+>("chat/open", async ({ dialogId }, { rejectWithValue }) => {
     try {
-        if (dialogId === null) {
-            const { dialog, message } = await createDialog({ text, clientId });
+        return { dialogId, messages: await listMessages(dialogId) };
+    } catch (error) {
+        return rejectWithValue(toRequestError(error));
+    }
+});
 
-            return { dialog, message };
+export const createDialogThunk = createChatThunk<DialogSummary, DialogRequest>(
+    "chat/create",
+    async (values, { rejectWithValue }) => {
+        try {
+            return await createDialog(values);
+        } catch (error) {
+            return rejectWithValue(toRequestError(error));
         }
+    },
+);
 
-        const message = await addMessage(dialogId, { text, clientId });
+export const updateDialogThunk = createChatThunk<
+    DialogSummary,
+    { dialogId: string; values: DialogRequest }
+>("chat/update", async ({ dialogId, values }, { rejectWithValue }) => {
+    try {
+        return await updateDialog(dialogId, values);
+    } catch (error) {
+        return rejectWithValue(toRequestError(error));
+    }
+});
 
-        return { dialog: null, message };
+export const removeDialogThunk = createChatThunk<string, { dialogId: string }>(
+    "chat/delete",
+    async ({ dialogId }, { rejectWithValue }) => {
+        try {
+            await deleteDialog(dialogId);
+            return dialogId;
+        } catch (error) {
+            return rejectWithValue(toRequestError(error));
+        }
+    },
+);
+
+/** Отправляет текст и вложения в открытый диалог. */
+export const sendMessageThunk = createChatThunk<
+    ChatMessage,
+    { dialogId: string } & SendMessageRequest
+>("chat/send", async ({ dialogId, ...data }, { rejectWithValue }) => {
+    try {
+        return await sendMessage(dialogId, data);
     } catch (error) {
         return rejectWithValue(toRequestError(error));
     }

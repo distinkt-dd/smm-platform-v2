@@ -18,4 +18,7 @@ export class EnvConfig {
     return this.configService.getOrThrow('JWT_SECRET');
   }
 
+  get uploadDir(): string {
+    return this.configService.get<string>('UPLOAD_DIR') ?? './uploads';
+  }
 }

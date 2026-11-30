@@ -1,5 +1,5 @@
-import type { ChatMessage } from "../../entities/chat";
-import { Button } from "../../shared/ui";
+import { attachmentUrl, type ChatMessage } from "../../entities/chat";
+import { formatSize } from "./labels";
 
 const timeFormatter = new Intl.DateTimeFormat("ru-RU", {
     hour: "2-digit",
@@ -15,30 +15,21 @@ function formatTime(value: string): string {
 
 type ChatFeedProps = {
     messages: ChatMessage[];
-    /** Последний диалог не найден: предлагаем начать новый. */
-    missing: boolean;
-    onStartNew: () => void;
 };
 
 /**
- * Лента сообщений и пустое состояние. Новые сообщения объявляются
+ * Лента сообщений и пустое состояние диалога. Новые сообщения объявляются
  * программам чтения с экрана через `aria-live`; порядок — как у сервера,
- * от старых к новым.
+ * от старых к новым. Фото показываются превью, файлы — ссылкой на скачивание.
  */
-export const ChatFeed = ({ messages, missing, onStartNew }: ChatFeedProps) => {
+export const ChatFeed = ({ messages }: ChatFeedProps) => {
     if (messages.length === 0)
         return (
-            <div className="flex flex-1 flex-col justify-center gap-4">
+            <div className="flex flex-1 flex-col justify-center gap-3">
                 <p className="text-ink-muted">
-                    {missing
-                        ? "Диалог не найден. Начните новый — введённый текст останется в поле."
-                        : "Здесь появится история. Опишите задачу своими словами — первое сообщение создаст диалог."}
+                    Опишите задачу своими словами и приложите материалы — фото
+                    или файлы. Первое сообщение начнёт историю.
                 </p>
-                {missing && (
-                    <Button className="self-start" onClick={onStartNew}>
-                        Начать новый диалог
-                    </Button>
-                )}
             </div>
         );
 
@@ -51,7 +42,7 @@ export const ChatFeed = ({ messages, missing, onStartNew }: ChatFeedProps) => {
             {messages.map((message) => (
                 <li
                     key={message.id}
-                    className={`flex min-w-0 flex-col gap-1 ${
+                    className={`flex min-w-0 flex-col gap-2 ${
                         message.role === "USER" ? "items-end" : "items-start"
                     }`}
                 >
@@ -60,9 +51,51 @@ export const ChatFeed = ({ messages, missing, onStartNew }: ChatFeedProps) => {
                             Ассистент
                         </span>
                     )}
-                    <p className="max-w-prose whitespace-pre-wrap break-words rounded-panel bg-surface-muted px-4 py-3">
-                        {message.text}
-                    </p>
+                    {message.text !== "" && (
+                        <p className="max-w-prose whitespace-pre-wrap break-words rounded-panel bg-surface-muted px-4 py-3">
+                            {message.text}
+                        </p>
+                    )}
+                    {message.attachments.length > 0 && (
+                        <ul
+                            aria-label="Вложения сообщения"
+                            className="flex max-w-prose flex-col items-end gap-2"
+                        >
+                            {message.attachments.map((attachment) =>
+                                attachment.kind === "PHOTO" ? (
+                                    <li key={attachment.id}>
+                                        <a
+                                            href={attachmentUrl(attachment.url)}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex"
+                                        >
+                                            <img
+                                                src={attachmentUrl(
+                                                    attachment.url,
+                                                )}
+                                                alt={attachment.fileName}
+                                                loading="lazy"
+                                                className="max-h-64 w-auto max-w-full rounded-panel border border-line"
+                                            />
+                                        </a>
+                                    </li>
+                                ) : (
+                                    <li key={attachment.id}>
+                                        <a
+                                            href={attachmentUrl(attachment.url)}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex items-center gap-2 text-caption text-link underline underline-offset-4"
+                                        >
+                                            {attachment.fileName} ·{" "}
+                                            {formatSize(attachment.size)}
+                                        </a>
+                                    </li>
+                                ),
+                            )}
+                        </ul>
+                    )}
                     <time
                         dateTime={message.createdAt}
                         className="text-label text-ink-muted"

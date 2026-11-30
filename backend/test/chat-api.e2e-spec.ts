@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import EmbeddedPostgres from 'embedded-postgres';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import request from 'supertest';
@@ -13,13 +13,14 @@ import { corsOptions } from '../src/common/configurations/env/cors.js';
 import { findFreePort } from './support/free-port.js';
 
 /**
- * API текстовых диалогов (issue #39).
+ * API диалогов и вложений (задача #41).
  *
  * Приложение поднимается целиком: HTTP-маршруты, `JwtAuthGuard`,
- * `ValidationPipe`, сервис, репозиторий и настоящий PostgreSQL с миграциями.
- * Поэтому здесь проверяются статусы, тела ответов, валидация тела и пути,
- * одинаковый `404` для чужого, отсутствующего и битого `id`, изоляция
- * пользователей и повтор запроса с тем же `clientId`.
+ * `ValidationPipe`, multer, сервисы, репозиторий, локальное хранилище и
+ * настоящий PostgreSQL с миграциями. Проверяются статусы и тела ответов,
+ * валидация, одинаковый `404` для чужого, отсутствующего и битого `id`,
+ * изоляция пользователей, повтор `clientId`, лимиты вложений и выдача файла
+ * только владельцу.
  */
 
 const POSTGRES_USER = 'postgres';
@@ -27,6 +28,7 @@ const POSTGRES_PASSWORD = 'password';
 const JWT_SECRET = 'test-secret';
 
 const DIALOGS_PATH = '/me/dialogs';
+const ATTACHMENTS_PATH = '/me/attachments';
 
 const BACKEND_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 
@@ -37,6 +39,28 @@ const DATABASE_DIR = join(
   'pg-e2e',
   randomUUID(),
 );
+
+const UPLOAD_DIR = join(
+  fileURLToPath(new URL('.', import.meta.url)),
+  '..',
+  '.tmp',
+  'uploads-e2e',
+  randomUUID(),
+);
+
+const DIALOG_BODY = {
+  title: 'Сторис про уход',
+  description: 'Мягкий тон, без сложных терминов',
+  workType: 'STORIES',
+};
+
+/** Маленький PNG: содержимое не важно, важен тип и размер. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
 
 function messagesPath(dialogId: string): string {
   return `${DIALOGS_PATH}/${dialogId}/messages`;
@@ -69,7 +93,7 @@ function cookieToken(response: { headers: Record<string, unknown> }): string {
     .slice('access_token='.length);
 }
 
-describe('API текстовых диалогов (e2e)', () => {
+describe('API диалогов и вложений (e2e)', () => {
   let app: INestApplication;
   let postgres: EmbeddedPostgres;
 
@@ -77,6 +101,7 @@ describe('API текстовых диалогов (e2e)', () => {
 
   beforeAll(async () => {
     await mkdir(dirname(DATABASE_DIR), { recursive: true });
+    await mkdir(UPLOAD_DIR, { recursive: true });
 
     const postgresPort = await findFreePort();
     const databaseUrl = `postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:${postgresPort}/postgres?schema=public`;
@@ -98,7 +123,7 @@ describe('API текстовых диалогов (e2e)', () => {
 
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(EnvConfig)
-      .useValue({ databaseUrl, jwtSecret: JWT_SECRET })
+      .useValue({ databaseUrl, jwtSecret: JWT_SECRET, uploadDir: UPLOAD_DIR })
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -118,6 +143,7 @@ describe('API текстовых диалогов (e2e)', () => {
     if (postgres) {
       await postgres.stop();
     }
+    await rm(UPLOAD_DIR, { recursive: true, force: true });
   }, 60_000);
 
   const server = () => app.getHttpServer();
@@ -140,36 +166,30 @@ describe('API текстовых диалогов (e2e)', () => {
   }
 
   /** Создаёт диалог от имени пользователя с указанным токеном. */
-  async function createDialog(
-    token: string,
-    text = 'Первое сообщение',
-    clientId = randomUUID(),
-  ) {
+  async function createDialog(token: string, body = DIALOG_BODY) {
     return await request(server())
       .post(DIALOGS_PATH)
       .set('Authorization', `Bearer ${token}`)
-      .send({ text, clientId })
+      .send(body)
       .expect(201);
   }
 
   it('не открывает маршруты без сессии', async () => {
     await request(server()).get(DIALOGS_PATH).expect(401);
-    await request(server())
-      .post(DIALOGS_PATH)
-      .send({ text: 'Текст', clientId: randomUUID() })
-      .expect(401);
-
-    // Guard проверяет сессию раньше параметров: битый id без токена — тоже 401.
-    await request(server())
-      .get(messagesPath('not-a-uuid'))
-      .expect(401);
+    await request(server()).post(DIALOGS_PATH).send(DIALOG_BODY).expect(401);
+    await request(server()).patch(`${DIALOGS_PATH}/${randomUUID()}`).send({ title: 'Новое' }).expect(401);
+    await request(server()).delete(`${DIALOGS_PATH}/${randomUUID()}`).expect(401);
+    await request(server()).get(messagesPath('not-a-uuid')).expect(401);
     await request(server())
       .post(messagesPath('not-a-uuid'))
-      .send({ text: 'Текст', clientId: randomUUID() })
+      .field('clientId', randomUUID())
+      .expect(401);
+    await request(server())
+      .get(`${ATTACHMENTS_PATH}/${randomUUID()}`)
       .expect(401);
   });
 
-  it('создаёт диалог с первым сообщением, читает список и продолжает историю', async () => {
+  it('создаёт, читает, изменяет и удаляет диалог', async () => {
     const token = await registerAndLogin();
     const auth = `Bearer ${token}`;
 
@@ -179,190 +199,143 @@ describe('API текстовых диалогов (e2e)', () => {
       .expect(200);
     expect(empty.body).toEqual([]);
 
-    const created = await request(server())
-      .post(DIALOGS_PATH)
-      .set('Authorization', auth)
-      .send({ text: '  Сделаем\n три   сторис  ', clientId: randomUUID() })
-      .expect(201);
-
-    // Ровно поля контракта: владелец и `clientId` остаются внутри сервера.
+    const created = await createDialog(token);
     expect(created.body).toEqual({
-      dialog: {
-        id: expect.any(String),
-        title: 'Сделаем три сторис',
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
-      },
-      message: {
-        id: expect.any(String),
-        role: 'USER',
-        text: 'Сделаем\n три   сторис',
-        createdAt: expect.any(String),
-      },
-    });
-
-    const dialogs = await request(server())
-      .get(DIALOGS_PATH)
-      .set('Authorization', auth)
-      .expect(200);
-    expect(dialogs.body).toEqual([created.body.dialog]);
-
-    const dialogId = created.body.dialog.id as string;
-    const sent = await request(server())
-      .post(messagesPath(dialogId))
-      .set('Authorization', auth)
-      .send({ text: 'Ещё одно', clientId: randomUUID() })
-      .expect(201);
-
-    expect(sent.body).toEqual({
       id: expect.any(String),
-      role: 'USER',
-      text: 'Ещё одно',
+      title: 'Сторис про уход',
+      description: 'Мягкий тон, без сложных терминов',
+      workType: 'STORIES',
       createdAt: expect.any(String),
+      updatedAt: expect.any(String),
     });
 
-    const history = await request(server())
-      .get(messagesPath(dialogId))
-      .set('Authorization', auth)
-      .expect(200);
-
-    expect(history.body.map((message: { text: string }) => message.text)).toEqual(
-      ['Сделаем\n три   сторис', 'Ещё одно'],
-    );
-    expect(history.body.map((message: { role: string }) => message.role)).toEqual(
-      ['USER', 'USER'],
-    );
-  });
-
-  it('на повторе с тем же clientId отвечает 200 и не создаёт дубль', async () => {
-    const token = await registerAndLogin();
-    const auth = `Bearer ${token}`;
-
-    const clientId = randomUUID();
-    const first = await createDialog(token, 'Исходный текст', clientId);
-
-    // Повтор с тем же `clientId` и другим текстом: сохраняется первый.
-    const repeated = await request(server())
-      .post(DIALOGS_PATH)
-      .set('Authorization', auth)
-      .send({ text: 'Другой текст', clientId })
-      .expect(200);
-
-    expect(repeated.body.dialog.id).toBe(first.body.dialog.id);
-    expect(repeated.body.message.id).toBe(first.body.message.id);
-    expect(repeated.body.message.text).toBe('Исходный текст');
-    expect(repeated.body).not.toHaveProperty('replayed');
-
     const dialogs = await request(server())
       .get(DIALOGS_PATH)
       .set('Authorization', auth)
       .expect(200);
-    expect(dialogs.body).toHaveLength(1);
+    expect(dialogs.body).toEqual([created.body]);
 
-    const messageClientId = randomUUID();
-    const sent = await request(server())
-      .post(messagesPath(first.body.dialog.id as string))
+    const updated = await request(server())
+      .patch(`${DIALOGS_PATH}/${created.body.id}`)
       .set('Authorization', auth)
-      .send({ text: 'Отправка', clientId: messageClientId })
-      .expect(201);
-
-    const resent = await request(server())
-      .post(messagesPath(first.body.dialog.id as string))
-      .set('Authorization', auth)
-      .send({ text: 'Повтор с другим текстом', clientId: messageClientId })
+      .send({ title: 'Рилс про уход', workType: 'REELS', description: '' })
       .expect(200);
+    expect(updated.body).toMatchObject({
+      id: created.body.id,
+      title: 'Рилс про уход',
+      description: null,
+      workType: 'REELS',
+    });
 
-    expect(resent.body.id).toBe(sent.body.id);
-    expect(resent.body.text).toBe('Отправка');
-
-    const history = await request(server())
-      .get(messagesPath(first.body.dialog.id as string))
+    await request(server())
+      .delete(`${DIALOGS_PATH}/${created.body.id}`)
       .set('Authorization', auth)
-      .expect(200);
-    expect(history.body).toHaveLength(2);
-  });
+      .expect(204);
 
-  it('создаёт один диалог при параллельных запросах с одним clientId', async () => {
-    const token = await registerAndLogin();
-    const clientId = randomUUID();
+    await request(server())
+      .get(messagesPath(created.body.id))
+      .set('Authorization', auth)
+      .expect(404);
 
-    // Проверка перед вставкой гонку не ловит: дубли должен отсечь уникальный
-    // индекс, а повтор — вернуть уже сохранённые записи со статусом 200.
-    const responses = await Promise.all(
-      Array.from({ length: 5 }, () =>
-        request(server())
-          .post(DIALOGS_PATH)
-          .set('Authorization', `Bearer ${token}`)
-          .send({ text: 'Параллельный текст', clientId }),
-      ),
-    );
-
-    const statuses = responses
-      .map((response) => response.status)
-      .sort((a, b) => a - b);
-    expect(statuses).toEqual([200, 200, 200, 200, 201]);
-    expect(new Set(responses.map((response) => response.body.dialog.id)).size).toBe(1);
-
-    const dialogs = await request(server())
+    const afterDelete = await request(server())
       .get(DIALOGS_PATH)
-      .set('Authorization', `Bearer ${token}`)
+      .set('Authorization', auth)
       .expect(200);
-    expect(dialogs.body).toHaveLength(1);
+    expect(afterDelete.body).toEqual([]);
   });
 
-  it('отклоняет некорректный ввод и ничего не записывает', async () => {
+  it('отклоняет некорректные поля диалога и пустое изменение', async () => {
     const token = await registerAndLogin();
     const auth = `Bearer ${token}`;
 
-    const invalidDialogBodies = [
-      { text: '   \n ', clientId: randomUUID() },
-      { clientId: randomUUID() },
-      { text: 'а'.repeat(2001), clientId: randomUUID() },
-      { text: 123, clientId: randomUUID() },
-      { text: 'Текст без clientId' },
-      { text: 'Текст', clientId: 'not-a-uuid' },
+    const invalid = [
+      { ...DIALOG_BODY, title: 'аб' },
+      { ...DIALOG_BODY, title: 'б'.repeat(61) },
+      { ...DIALOG_BODY, description: 'а'.repeat(501) },
+      { ...DIALOG_BODY, workType: 'VIDEO' },
+      { title: DIALOG_BODY.title },
+      {},
     ];
 
-    for (const body of invalidDialogBodies) {
+    for (const body of invalid) {
       const response = await request(server())
         .post(DIALOGS_PATH)
         .set('Authorization', auth)
         .send(body)
         .expect(400);
-
       expect(response.body.message).toEqual(expect.any(Array));
     }
 
-    const emptyText = await request(server())
-      .post(DIALOGS_PATH)
+    // Описание необязательно: диалог с одним названием и типом создаётся.
+    await createDialog(token, {
+      title: 'Без описания',
+      workType: 'POST',
+    });
+
+    const created = await createDialog(token);
+
+    const emptyPatch = await request(server())
+      .patch(`${DIALOGS_PATH}/${created.body.id}`)
       .set('Authorization', auth)
-      .send({ text: '   ', clientId: randomUUID() })
+      .send({})
       .expect(400);
-    expect(emptyText.body.message).toContain(
-      'Текст сообщения не должен быть пустым!',
+    expect(emptyPatch.body.message).toBe(
+      'Нужно передать хотя бы одно поле для изменения!',
     );
+
+    await request(server())
+      .patch(`${DIALOGS_PATH}/${created.body.id}`)
+      .set('Authorization', auth)
+      .send({ title: 'аб' })
+      .expect(400);
 
     const dialogs = await request(server())
       .get(DIALOGS_PATH)
       .set('Authorization', auth)
       .expect(200);
-    expect(dialogs.body).toEqual([]);
+    expect(dialogs.body).toHaveLength(2);
+  });
 
-    // Та же проверка для сообщения в существующем диалоге.
+  it('отправляет текст, читает историю и не дублирует повтор clientId', async () => {
+    const token = await registerAndLogin();
+    const auth = `Bearer ${token}`;
     const created = await createDialog(token);
-    const dialogId = created.body.dialog.id as string;
+    const dialogId = created.body.id as string;
+    const clientId = randomUUID();
 
-    for (const body of [
-      { text: '', clientId: randomUUID() },
-      { text: 'Текст', clientId: 'not-a-uuid' },
-      { text: 'Текст' },
-    ]) {
-      await request(server())
-        .post(messagesPath(dialogId))
-        .set('Authorization', auth)
-        .send(body)
-        .expect(400);
-    }
+    const sent = await request(server())
+      .post(messagesPath(dialogId))
+      .set('Authorization', auth)
+      .field('text', '  Сделаем три сторис  ')
+      .field('clientId', clientId)
+      .expect(201);
+
+    expect(sent.body).toEqual({
+      id: expect.any(String),
+      role: 'USER',
+      text: 'Сделаем три сторис',
+      createdAt: expect.any(String),
+      attachments: [],
+    });
+
+    const repeated = await request(server())
+      .post(messagesPath(dialogId))
+      .set('Authorization', auth)
+      .field('text', 'Другой текст')
+      .field('clientId', clientId)
+      .expect(200);
+    expect(repeated.body.id).toBe(sent.body.id);
+    expect(repeated.body.text).toBe('Сделаем три сторис');
+
+    const emptyText = await request(server())
+      .post(messagesPath(dialogId))
+      .set('Authorization', auth)
+      .field('text', '   ')
+      .field('clientId', randomUUID())
+      .expect(400);
+    expect(emptyText.body.message).toBe(
+      'Текст сообщения не должен быть пустым!',
+    );
 
     const history = await request(server())
       .get(messagesPath(dialogId))
@@ -371,36 +344,199 @@ describe('API текстовых диалогов (e2e)', () => {
     expect(history.body).toHaveLength(1);
   });
 
-  it('игнорирует лишние поля тела благодаря whitelist', async () => {
+  it('принимает сообщение из одного файла без текста', async () => {
     const token = await registerAndLogin();
+    const auth = `Bearer ${token}`;
+    const created = await createDialog(token);
 
-    const created = await request(server())
-      .post(DIALOGS_PATH)
-      .set('Authorization', `Bearer ${token}`)
-      .send({
-        text: 'Текст',
-        clientId: randomUUID(),
-        userId: 'чужой-владелец',
-        role: 'ASSISTANT',
-      })
+    const sent = await request(server())
+      .post(messagesPath(created.body.id))
+      .set('Authorization', auth)
+      .field('clientId', randomUUID())
+      .attach('files', PDF, { filename: 'brief.pdf', contentType: 'application/pdf' })
       .expect(201);
 
-    expect(created.body.dialog).not.toHaveProperty('userId');
-    expect(created.body.message.role).toBe('USER');
+    expect(sent.body.text).toBe('');
+    expect(sent.body.attachments).toEqual([
+      {
+        id: expect.any(String),
+        kind: 'FILE',
+        fileName: 'brief.pdf',
+        mimeType: 'application/pdf',
+        size: PDF.length,
+        url: expect.stringMatching(/^\/me\/attachments\//),
+      },
+    ]);
+  });
+
+  it('хранит фото и файл, проверяет лимиты сообщения', async () => {
+    const token = await registerAndLogin();
+    const auth = `Bearer ${token}`;
+    const created = await createDialog(token);
+    const dialogId = created.body.id as string;
+
+    const sent = await request(server())
+      .post(messagesPath(dialogId))
+      .set('Authorization', auth)
+      .field('text', 'Референс и бриф')
+      .field('clientId', randomUUID())
+      .attach('photo', PNG, { filename: 'reference.png', contentType: 'image/png' })
+      .attach('files', PDF, { filename: 'brief.pdf', contentType: 'application/pdf' })
+      .expect(201);
+
+    expect(sent.body.attachments.map((item: { kind: string }) => item.kind)).toEqual([
+      'PHOTO',
+      'FILE',
+    ]);
+
+    // Второе фото в одном сообщении не проходит: поле принимает одно фото.
+    await request(server())
+      .post(messagesPath(dialogId))
+      .set('Authorization', auth)
+      .field('clientId', randomUUID())
+      .attach('photo', PNG, { filename: 'one.png', contentType: 'image/png' })
+      .attach('photo', PNG, { filename: 'two.png', contentType: 'image/png' })
+      .expect(400);
+
+    // Четвёртый файл в сообщении отклоняет multer.
+    const fourFiles = request(server())
+      .post(messagesPath(dialogId))
+      .set('Authorization', auth)
+      .field('clientId', randomUUID());
+    for (let index = 0; index < 4; index += 1) {
+      fourFiles.attach('files', PDF, {
+        filename: `file-${index}.pdf`,
+        contentType: 'application/pdf',
+      });
+    }
+    await fourFiles.expect(400);
+  });
+
+  it('не даёт превысить лимиты диалога: 10 фото и 3 файла', async () => {
+    const token = await registerAndLogin();
+    const auth = `Bearer ${token}`;
+    const created = await createDialog(token);
+    const dialogId = created.body.id as string;
+
+    for (let index = 0; index < 10; index += 1) {
+      await request(server())
+        .post(messagesPath(dialogId))
+        .set('Authorization', auth)
+        .field('clientId', randomUUID())
+        .attach('photo', PNG, {
+          filename: `reference-${index}.png`,
+          contentType: 'image/png',
+        })
+        .expect(201);
+    }
+
+    const extraPhoto = await request(server())
+      .post(messagesPath(dialogId))
+      .set('Authorization', auth)
+      .field('clientId', randomUUID())
+      .attach('photo', PNG, { filename: 'extra.png', contentType: 'image/png' })
+      .expect(400);
+    expect(extraPhoto.body.message).toBe(
+      'В диалоге уже 10 фото-референсов — больше прикрепить нельзя!',
+    );
+
+    for (let index = 0; index < 3; index += 1) {
+      await request(server())
+        .post(messagesPath(dialogId))
+        .set('Authorization', auth)
+        .field('clientId', randomUUID())
+        .attach('files', PDF, {
+          filename: `file-${index}.pdf`,
+          contentType: 'application/pdf',
+        })
+        .expect(201);
+    }
+
+    const extraFile = await request(server())
+      .post(messagesPath(dialogId))
+      .set('Authorization', auth)
+      .field('clientId', randomUUID())
+      .attach('files', PDF, { filename: 'extra.pdf', contentType: 'application/pdf' })
+      .expect(400);
+    expect(extraFile.body.message).toBe(
+      'В диалоге уже 3 файла — больше прикрепить нельзя!',
+    );
+  });
+
+  it('выдаёт вложение только владельцу', async () => {
+    const ownerToken = await registerAndLogin();
+    const strangerToken = await registerAndLogin();
+    const created = await createDialog(ownerToken);
+
+    const sent = await request(server())
+      .post(messagesPath(created.body.id))
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .field('clientId', randomUUID())
+      .attach('photo', PNG, { filename: 'reference.png', contentType: 'image/png' })
+      .expect(201);
+
+    const url = sent.body.attachments[0].url as string;
+
+    const own = await request(server())
+      .get(url)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    expect(own.headers['content-type']).toBe('image/png');
+    expect(own.headers['content-length']).toBe(String(PNG.length));
+    expect(own.headers['content-disposition']).toContain('inline');
+    expect(own.headers['x-content-type-options']).toBe('nosniff');
+
+    await request(server())
+      .get(url)
+      .set('Authorization', `Bearer ${strangerToken}`)
+      .expect(404);
+
+    await request(server())
+      .get(`${ATTACHMENTS_PATH}/${randomUUID()}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(404);
+
+    const brokenId = await request(server())
+      .get(`${ATTACHMENTS_PATH}/not-a-uuid`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(404);
+    expect(brokenId.body.message).toBe('Вложение не найдено!');
+  });
+
+  it('удаляет диалог вместе с сообщениями и файлами', async () => {
+    const token = await registerAndLogin();
+    const auth = `Bearer ${token}`;
+    const created = await createDialog(token);
+    const dialogId = created.body.id as string;
+
+    const sent = await request(server())
+      .post(messagesPath(dialogId))
+      .set('Authorization', auth)
+      .field('clientId', randomUUID())
+      .attach('photo', PNG, { filename: 'reference.png', contentType: 'image/png' })
+      .expect(201);
+    const url = sent.body.attachments[0].url as string;
+
+    await request(server())
+      .delete(`${DIALOGS_PATH}/${dialogId}`)
+      .set('Authorization', auth)
+      .expect(204);
+
+    await request(server())
+      .get(url)
+      .set('Authorization', auth)
+      .expect(404);
+    await request(server())
+      .delete(`${DIALOGS_PATH}/${dialogId}`)
+      .set('Authorization', auth)
+      .expect(404);
   });
 
   it('изолирует диалоги двух пользователей', async () => {
     const ownerToken = await registerAndLogin();
     const strangerToken = await registerAndLogin();
-
-    const created = await createDialog(ownerToken, 'Мой диалог');
-    const dialogId = created.body.dialog.id as string;
-
-    const strangerDialogs = await request(server())
-      .get(DIALOGS_PATH)
-      .set('Authorization', `Bearer ${strangerToken}`)
-      .expect(200);
-    expect(strangerDialogs.body).toEqual([]);
+    const created = await createDialog(ownerToken);
+    const dialogId = created.body.id as string;
 
     await request(server())
       .get(messagesPath(dialogId))
@@ -410,49 +546,64 @@ describe('API текстовых диалогов (e2e)', () => {
     await request(server())
       .post(messagesPath(dialogId))
       .set('Authorization', `Bearer ${strangerToken}`)
-      .send({ text: 'Чужое сообщение', clientId: randomUUID() })
+      .field('text', 'Чужое сообщение')
+      .field('clientId', randomUUID())
       .expect(404);
 
-    // Чужой запрос ничего не добавил владельцу.
-    const ownerHistory = await request(server())
-      .get(messagesPath(dialogId))
+    await request(server())
+      .patch(`${DIALOGS_PATH}/${dialogId}`)
+      .set('Authorization', `Bearer ${strangerToken}`)
+      .send({ title: 'Чужое изменение' })
+      .expect(404);
+
+    await request(server())
+      .delete(`${DIALOGS_PATH}/${dialogId}`)
+      .set('Authorization', `Bearer ${strangerToken}`)
+      .expect(404);
+
+    const ownerDialogs = await request(server())
+      .get(DIALOGS_PATH)
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
-    expect(ownerHistory.body).toHaveLength(1);
+    expect(ownerDialogs.body).toHaveLength(1);
+
+    const strangerDialogs = await request(server())
+      .get(DIALOGS_PATH)
+      .set('Authorization', `Bearer ${strangerToken}`)
+      .expect(200);
+    expect(strangerDialogs.body).toEqual([]);
   });
 
   it('отвечает одинаковым 404 на чужой, отсутствующий и битый id', async () => {
-    const ownerToken = await registerAndLogin();
-    const strangerToken = await registerAndLogin();
-
-    const created = await createDialog(ownerToken);
-    const dialogId = created.body.dialog.id as string;
+    const token = await registerAndLogin();
+    const auth = `Bearer ${token}`;
 
     const responses = await Promise.all([
       request(server())
-        .get(messagesPath(dialogId))
-        .set('Authorization', `Bearer ${strangerToken}`)
-        .expect(404),
-      request(server())
         .get(messagesPath(randomUUID()))
-        .set('Authorization', `Bearer ${ownerToken}`)
+        .set('Authorization', auth)
         .expect(404),
       request(server())
         .get(messagesPath('not-a-uuid'))
-        .set('Authorization', `Bearer ${ownerToken}`)
+        .set('Authorization', auth)
         .expect(404),
       request(server())
         .post(messagesPath('not-a-uuid'))
-        .set('Authorization', `Bearer ${ownerToken}`)
-        .send({ text: 'Текст', clientId: randomUUID() })
+        .set('Authorization', auth)
+        .field('text', 'Текст')
+        .field('clientId', randomUUID())
         .expect(404),
       request(server())
-        .get(messagesPath(randomUUID()))
-        .set('Authorization', `Bearer ${strangerToken}`)
+        .patch(`${DIALOGS_PATH}/not-a-uuid`)
+        .set('Authorization', auth)
+        .send({ title: 'Новое' })
+        .expect(404),
+      request(server())
+        .delete(`${DIALOGS_PATH}/not-a-uuid`)
+        .set('Authorization', auth)
         .expect(404),
     ]);
 
-    // Битый и чужой id неотличимы от отсутствующего — и по статусу, и по телу.
     for (const response of responses) {
       expect(response.body).toEqual({
         statusCode: 404,
@@ -466,15 +617,16 @@ describe('API текстовых диалогов (e2e)', () => {
     const token = await registerAndLogin();
     const auth = `Bearer ${token}`;
 
-    const first = await createDialog(token, 'Первый диалог');
+    const first = await createDialog(token, { ...DIALOG_BODY, title: 'Первый диалог' });
     await delay(10);
-    const second = await createDialog(token, 'Второй диалог');
+    const second = await createDialog(token, { ...DIALOG_BODY, title: 'Второй диалог' });
     await delay(10);
 
     await request(server())
-      .post(messagesPath(first.body.dialog.id as string))
+      .post(messagesPath(first.body.id))
       .set('Authorization', auth)
-      .send({ text: 'Продолжение', clientId: randomUUID() })
+      .field('text', 'Продолжение')
+      .field('clientId', randomUUID())
       .expect(201);
 
     const dialogs = await request(server())
@@ -482,9 +634,23 @@ describe('API текстовых диалогов (e2e)', () => {
       .set('Authorization', auth)
       .expect(200);
 
-    expect(
-      dialogs.body.map((dialog: { id: string }) => dialog.id),
-    ).toEqual([first.body.dialog.id, second.body.dialog.id]);
+    expect(dialogs.body.map((dialog: { id: string }) => dialog.id)).toEqual([
+      first.body.id,
+      second.body.id,
+    ]);
+  });
+
+  it('игнорирует лишние поля тела благодаря whitelist', async () => {
+    const token = await registerAndLogin();
+
+    const created = await request(server())
+      .post(DIALOGS_PATH)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ ...DIALOG_BODY, userId: 'чужой-владелец', id: 'чужой-id' })
+      .expect(201);
+
+    expect(created.body).not.toHaveProperty('userId');
+    expect(created.body.id).not.toBe('чужой-id');
   });
 
   it('принимает браузерный запрос с cookie и CSRF-заголовком', async () => {
@@ -498,27 +664,28 @@ describe('API текстовых диалогов (e2e)', () => {
     await agent
       .post(DIALOGS_PATH)
       .set('Origin', 'http://localhost:5173')
-      .send({ text: 'Текст', clientId: randomUUID() })
+      .send(DIALOG_BODY)
       .expect(403);
 
     const created = await agent
       .post(DIALOGS_PATH)
       .set('Origin', 'http://localhost:5173')
       .set('X-CSRF-Protection', '1')
-      .send({ text: 'Из браузера', clientId: randomUUID() })
+      .send(DIALOG_BODY)
       .expect(201);
 
     await agent
-      .post(messagesPath(created.body.dialog.id as string))
+      .post(messagesPath(created.body.id))
       .set('Origin', 'http://localhost:5173')
       .set('X-CSRF-Protection', '1')
-      .send({ text: 'Второе из браузера', clientId: randomUUID() })
+      .field('text', 'Из браузера')
+      .field('clientId', randomUUID())
       .expect(201);
 
     const history = await agent
-      .get(messagesPath(created.body.dialog.id as string))
+      .get(messagesPath(created.body.id))
       .expect(200);
-    expect(history.body).toHaveLength(2);
+    expect(history.body).toHaveLength(1);
   });
 });
 

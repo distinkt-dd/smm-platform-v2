@@ -1,8 +1,12 @@
-import { createSlice } from "@reduxjs/toolkit";
+import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type { ChatMessage, DialogSummary } from "../api/types";
 import {
+    createDialogThunk,
     loadChatThunk,
+    openDialogThunk,
+    removeDialogThunk,
     sendMessageThunk,
+    updateDialogThunk,
     type ChatRequestError,
 } from "./thunks/chat-thunks";
 
@@ -21,15 +25,19 @@ const initialRequest = (): RequestState => ({
 export const createInitialChatState = () => ({
     /** Все диалоги владельца, последний изменённый первым — как отдаёт сервер. */
     dialogs: [] as DialogSummary[],
-    /** Открытый диалог; `null` — следующая отправка создаст новый. */
+    /** Открытый диалог; `null` — ни один не выбран или он удалён. */
     activeDialogId: null as string | null,
     /** История открытого диалога в порядке сервера: от старых к новым. */
     messages: [] as ChatMessage[],
-    /** Последний диалог не найден: экран предлагает начать новый. */
+    /** Открытый диалог не найден на сервере: экран предлагает создать новый. */
     dialogMissing: false,
     requests: {
+        /** Загрузка экрана и переход между диалогами. */
         load: initialRequest(),
         send: initialRequest(),
+        create: initialRequest(),
+        update: initialRequest(),
+        delete: initialRequest(),
     },
 });
 
@@ -37,18 +45,12 @@ const chatSlice = createSlice({
     name: "chat",
     initialState: createInitialChatState(),
     reducers: {
-        /**
-         * Отказывается от потерянного диалога: следующий отправленный текст
-         * создаёт новый. Введённый текст живёт в композере и остаётся на месте.
-         */
-        startNewDialog(state) {
-            state.activeDialogId = null;
-            state.messages = [];
-            state.dialogMissing = false;
-            state.requests.send = initialRequest();
-        },
         /** История принадлежит пользователю: при выходе и `401` она очищается. */
         resetChat: () => createInitialChatState(),
+        /** Ошибка закрытой формы не должна висеть на следующем открытии. */
+        clearDialogForm(state, action: PayloadAction<"create" | "update">) {
+            state.requests[action.payload] = initialRequest();
+        },
     },
     extraReducers: (builder) => {
         builder
@@ -84,6 +86,155 @@ const chatSlice = createSlice({
                     requestId: null,
                 };
             })
+            .addCase(openDialogThunk.pending, (state, action) => {
+                state.requests.load = {
+                    status: "pending",
+                    error: null,
+                    requestId: action.meta.requestId,
+                };
+            })
+            .addCase(openDialogThunk.fulfilled, (state, action) => {
+                if (state.requests.load.requestId !== action.meta.requestId)
+                    return;
+                state.activeDialogId = action.payload.dialogId;
+                state.messages = action.payload.messages;
+                state.dialogMissing = false;
+                state.requests.load = {
+                    status: "fulfilled",
+                    error: null,
+                    requestId: null,
+                };
+            })
+            .addCase(openDialogThunk.rejected, (state, action) => {
+                if (state.requests.load.requestId !== action.meta.requestId)
+                    return;
+                const error = action.payload ?? {
+                    kind: "unknown" as const,
+                    message: action.error.message ?? "Неизвестная ошибка",
+                };
+
+                if (error.kind === "http" && error.status === 404) {
+                    // Диалог удалили в другом окне: убираем его из списка и
+                    // показываем пустое состояние с подсказкой.
+                    state.dialogs = state.dialogs.filter(
+                        (dialog) => dialog.id !== action.meta.arg.dialogId,
+                    );
+                    state.activeDialogId = null;
+                    state.messages = [];
+                    state.dialogMissing = true;
+                    state.requests.load = initialRequest();
+                    return;
+                }
+
+                state.requests.load = {
+                    status: "rejected",
+                    error,
+                    requestId: null,
+                };
+            })
+            .addCase(createDialogThunk.pending, (state, action) => {
+                state.requests.create = {
+                    status: "pending",
+                    error: null,
+                    requestId: action.meta.requestId,
+                };
+            })
+            .addCase(createDialogThunk.fulfilled, (state, action) => {
+                if (state.requests.create.requestId !== action.meta.requestId)
+                    return;
+                state.dialogs = [
+                    action.payload,
+                    ...state.dialogs.filter(
+                        (dialog) => dialog.id !== action.payload.id,
+                    ),
+                ];
+                state.activeDialogId = action.payload.id;
+                state.messages = [];
+                state.dialogMissing = false;
+                state.requests.create = {
+                    status: "fulfilled",
+                    error: null,
+                    requestId: null,
+                };
+            })
+            .addCase(createDialogThunk.rejected, (state, action) => {
+                if (state.requests.create.requestId !== action.meta.requestId)
+                    return;
+                state.requests.create = {
+                    status: "rejected",
+                    error: action.payload ?? {
+                        kind: "unknown",
+                        message: action.error.message ?? "Неизвестная ошибка",
+                    },
+                    requestId: null,
+                };
+            })
+            .addCase(updateDialogThunk.pending, (state, action) => {
+                state.requests.update = {
+                    status: "pending",
+                    error: null,
+                    requestId: action.meta.requestId,
+                };
+            })
+            .addCase(updateDialogThunk.fulfilled, (state, action) => {
+                if (state.requests.update.requestId !== action.meta.requestId)
+                    return;
+                state.dialogs = state.dialogs.map((dialog) =>
+                    dialog.id === action.payload.id ? action.payload : dialog,
+                );
+                state.requests.update = {
+                    status: "fulfilled",
+                    error: null,
+                    requestId: null,
+                };
+            })
+            .addCase(updateDialogThunk.rejected, (state, action) => {
+                if (state.requests.update.requestId !== action.meta.requestId)
+                    return;
+                state.requests.update = {
+                    status: "rejected",
+                    error: action.payload ?? {
+                        kind: "unknown",
+                        message: action.error.message ?? "Неизвестная ошибка",
+                    },
+                    requestId: null,
+                };
+            })
+            .addCase(removeDialogThunk.pending, (state, action) => {
+                state.requests.delete = {
+                    status: "pending",
+                    error: null,
+                    requestId: action.meta.requestId,
+                };
+            })
+            .addCase(removeDialogThunk.fulfilled, (state, action) => {
+                if (state.requests.delete.requestId !== action.meta.requestId)
+                    return;
+                state.dialogs = state.dialogs.filter(
+                    (dialog) => dialog.id !== action.payload,
+                );
+                if (state.activeDialogId === action.payload) {
+                    state.activeDialogId = null;
+                    state.messages = [];
+                }
+                state.requests.delete = {
+                    status: "fulfilled",
+                    error: null,
+                    requestId: null,
+                };
+            })
+            .addCase(removeDialogThunk.rejected, (state, action) => {
+                if (state.requests.delete.requestId !== action.meta.requestId)
+                    return;
+                state.requests.delete = {
+                    status: "rejected",
+                    error: action.payload ?? {
+                        kind: "unknown",
+                        message: action.error.message ?? "Неизвестная ошибка",
+                    },
+                    requestId: null,
+                };
+            })
             .addCase(sendMessageThunk.pending, (state, action) => {
                 state.requests.send = {
                     status: "pending",
@@ -94,33 +245,23 @@ const chatSlice = createSlice({
             .addCase(sendMessageThunk.fulfilled, (state, action) => {
                 if (state.requests.send.requestId !== action.meta.requestId)
                     return;
-                const { dialog, message } = action.payload;
 
-                if (dialog) {
-                    // Первое сообщение: диалог создан вместе с ним, лента
-                    // начинается с этого сообщения.
-                    state.activeDialogId = dialog.id;
-                    state.dialogs = [
-                        dialog,
-                        ...state.dialogs.filter((item) => item.id !== dialog.id),
-                    ];
-                    state.messages = [message];
-                } else {
-                    // Повтор с тем же `clientId` возвращает уже сохранённое
-                    // сообщение: проверяем `id`, чтобы не показать его дважды.
-                    if (
-                        !state.messages.some((item) => item.id === message.id)
+                // Повтор с тем же `clientId` возвращает уже сохранённое
+                // сообщение: проверяем `id`, чтобы не показать его дважды.
+                if (
+                    !state.messages.some(
+                        (message) => message.id === action.payload.id,
                     )
-                        state.messages.push(message);
+                )
+                    state.messages.push(action.payload);
 
-                    // Диалог с новым сообщением стал последним в списке.
-                    const index = state.dialogs.findIndex(
-                        (item) => item.id === state.activeDialogId,
-                    );
-                    if (index > 0) {
-                        const [active] = state.dialogs.splice(index, 1);
-                        state.dialogs.unshift(active);
-                    }
+                // Диалог с новым сообщением стал последним в списке.
+                const index = state.dialogs.findIndex(
+                    (dialog) => dialog.id === state.activeDialogId,
+                );
+                if (index > 0) {
+                    const [active] = state.dialogs.splice(index, 1);
+                    state.dialogs.unshift(active);
                 }
 
                 state.dialogMissing = false;
@@ -139,9 +280,11 @@ const chatSlice = createSlice({
                 };
 
                 if (error.kind === "http" && error.status === 404) {
-                    // Диалога больше нет: экран сообщает об этом сам, а
-                    // следующая отправка создаст новый диалог. Ошибку поля
-                    // здесь не показываем, чтобы не дублировать сообщение.
+                    // Диалога больше нет: убираем его из списка, экран
+                    // предложит создать новый. Текст и файлы остаются в форме.
+                    state.dialogs = state.dialogs.filter(
+                        (dialog) => dialog.id !== state.activeDialogId,
+                    );
                     state.activeDialogId = null;
                     state.messages = [];
                     state.dialogMissing = true;
@@ -158,5 +301,5 @@ const chatSlice = createSlice({
     },
 });
 
-export const { resetChat, startNewDialog } = chatSlice.actions;
+export const { clearDialogForm, resetChat } = chatSlice.actions;
 export const chatReducer = chatSlice.reducer;
