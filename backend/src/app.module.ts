@@ -9,6 +9,7 @@ import { PrismaModule } from './modules/prisma/prisma.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { TokenModule } from './modules/token/token.module.js';
 import { ProfileModule } from './modules/profile/profile.module.js';
+import { ChatModule } from './modules/chat/chat.module.js';
 import { APP_GUARD } from '@nestjs/core';
 import { CsrfGuard } from './common/guards/csrf.guard.js';
 
@@ -25,6 +26,7 @@ import { CsrfGuard } from './common/guards/csrf.guard.js';
     AuthModule,
     TokenModule,
     ProfileModule,
+    ChatModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: CsrfGuard }],
