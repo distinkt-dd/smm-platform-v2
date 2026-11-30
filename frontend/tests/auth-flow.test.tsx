@@ -16,12 +16,13 @@ it("restores a session, enters the home page and exits to login", async () => {
     const fetchMock = vi.fn((url: string) => {
         if (url.endsWith('/auth/me')) return Promise.resolve(Response.json(user));
         if (url.endsWith('/me/profile')) return Promise.resolve(new Response(null, { status: 404 }));
+        if (url.endsWith('/me/dialogs')) return Promise.resolve(Response.json([]));
         return Promise.resolve(new Response(null, { status: 204 }));
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<Provider store={createAppStore()}><MemoryRouter initialEntries={["/"]}><App /></MemoryRouter></Provider>);
     expect(screen.getByRole("status").textContent).toContain("Проверяем");
-    expect(await screen.findByRole("heading", { name: "Главная" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Диалог" })).toBeTruthy();
     fireEvent.click(screen.getByRole("link", { name: "Профиль" }));
     await screen.findByRole("heading", { name: "Профиль мастера" });
     fireEvent.click(screen.getByRole("button", { name: "Выйти" }));
@@ -38,15 +39,23 @@ it("restores a session, enters the home page and exits to login", async () => {
 it("redirects after a protected request expires and keeps login errors separate", async () => {
     vi.stubEnv("VITE_API_URL", "http://localhost:3000");
     const user = { id: "1", email: "user@example.com", createdAt: "2026-11-23T00:00:00.000Z" };
-    vi.stubGlobal("fetch", vi.fn()
-        .mockResolvedValueOnce(Response.json(user))
-        .mockResolvedValueOnce(new Response(null, { status: 404 }))
-        .mockResolvedValueOnce(Response.json({ message: "Unauthorized" }, { status: 401 }))
-        .mockResolvedValueOnce(Response.json({ message: "Unauthorized" }, { status: 401 })));
+    // Запросы экрана идут параллельно, поэтому ответы выбираются по пути,
+    // а не по порядку вызовов. `expired` включает отказ сессии для проверки.
+    let expired = false;
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+        if (url.endsWith('/auth/me')) return Promise.resolve(Response.json(user));
+        if (url.endsWith('/me/dialogs')) return Promise.resolve(Response.json([]));
+        if (url.endsWith('/me/profile')) return Promise.resolve(expired
+            ? Response.json({ message: "Unauthorized" }, { status: 401 })
+            : new Response(null, { status: 404 }));
+        if (url.endsWith('/auth/login')) return Promise.resolve(Response.json({ message: "Unauthorized" }, { status: 401 }));
+        return Promise.resolve(new Response(null, { status: 204 }));
+    }));
     const store = createAppStore();
     render(<Provider store={store}><MemoryRouter initialEntries={["/"]}><App /></MemoryRouter></Provider>);
-    await screen.findByRole("heading", { name: "Главная" });
+    await screen.findByRole("heading", { name: "Диалог" });
     const { apiRequest } = await import("../src/shared/api/api");
+    expired = true;
     await expect(apiRequest("/me/profile")).rejects.toMatchObject({ status: 401 });
     expect(await screen.findByText("Сессия недействительна или истекла. Войдите снова.")).toBeTruthy();
     expect(store.getState().auth.user).toBeNull();

@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { meThunk } from './entities/auth'
 import {
 	AuthLayout,
-	HomePage,
+	ChatPage,
 	LoginPage,
 	MainLayout,
 	NotFoundPage,
@@ -49,7 +49,7 @@ function App() {
 						/>
 					}
 				>
-					<Route index element={<HomePage />} />
+					<Route index element={<ChatPage />} />
 					<Route path='/profile' element={<ProfilePage />} />
 				</Route>
 				<Route element={<AuthLayout />}>

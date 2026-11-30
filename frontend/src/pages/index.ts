@@ -1,4 +1,4 @@
-export * from './home'
+export * from './chat'
 export * from './layouts'
 export * from './login'
 export * from './not-found'
