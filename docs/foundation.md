@@ -4,7 +4,7 @@ Backend и frontend — независимые npm-проекты. Исходн�
 
 Версии Node.js и npm, а также порядок первого запуска указаны в [режиме локальных проверок](local-development.md#первый-запуск).
 
-Для совместного запуска в Docker используются `compose.yaml`, `backend/Dockerfile` и `frontend/Dockerfile`; nginx использует `frontend/nginx.conf` для SPA-маршрутов и возвращает 404 для отсутствующих файлов в `/assets/`; сервис `db` запускает PostgreSQL с именованным томом и проверкой готовности. Команды и ожидаемый результат описаны в [режиме локальных проверок](local-development.md).
+Для совместного запуска в Docker используются `compose.yaml`, `backend/Dockerfile` и `frontend/Dockerfile`; nginx использует `frontend/nginx.conf` для SPA-маршрутов и возвращает 404 для отсутствующих файлов в `/assets/`; сервис `db` запускает PostgreSQL с именованным томом и проверкой готовности. `backend/Dockerfile` генерирует Prisma Client перед сборкой (каталог генерации в Git не хранится), а `backend/docker-entrypoint.sh` применяет миграции при старте контейнера; `compose.yaml` запускает `backend` только после готовности `db`. Команды и ожидаемый результат описаны в [режиме локальных проверок](local-development.md).
 
 ## Карта модулей
 
@@ -37,7 +37,7 @@ flowchart TD
 - Nest CLI, TypeScript, NestJS, `@nestjs/config`, Express и Vitest; установлены также пакеты Prisma/PostgreSQL, авторизации, валидации, почты и обработки файлов из исходного проекта.
 - Из `backend`: `npm ci`, `npm run start:dev`, `npm run build`, `npm test`, `npm run test:e2e`, `npm exec --no -- prisma validate` (схема проверяется без запущенной БД и без `DATABASE_URL`).
 - `backend/.env.example` описывает локальное окружение. `ConfigModule` загружает `backend/.env` при запуске из каталога backend, а `backend/src/require-database-url.ts` проверяет наличие непустого `DATABASE_URL`; Prisma CLI загружает тот же файл через `backend/prisma.config.ts`. Команды Compose используют этот файл через `--env-file`.
-- Схема Prisma задана в `backend/prisma/schema.prisma`, конфигурация — в `backend/prisma.config.ts`; каталог генерации `backend/src/generated/prisma` исключён из Git. Модель `User` хранится в таблице `users`; первая миграция находится в `backend/prisma/migrations`. Применение миграций: `npm exec --no -- prisma migrate deploy` из `backend` при доступной базе. Доступны регистрация, вход с access-токеном и защищённый маршрут текущего пользователя.
+- Схема Prisma задана в `backend/prisma/schema.prisma`, конфигурация — в `backend/prisma.config.ts`; каталог генерации `backend/src/generated/prisma` исключён из Git. Модель `User` хранится в таблице `users`; первая миграция находится в `backend/prisma/migrations`. Применение миграций: `npm exec --no -- prisma migrate deploy` из `backend` при доступной базе; в образе `backend/Dockerfile` клиент генерируется перед сборкой, а `backend/docker-entrypoint.sh` применяет миграции при старте контейнера. Доступны регистрация, вход с access-токеном и защищённый маршрут текущего пользователя.
 - `MasterProfile` связан с `User` один-к-одному; `Service` и `ConfirmedFact` принадлежат профилю и каскадно удаляются вместе с ним. Схема и миграция находятся в `backend/prisma/schema.prisma` и `backend/prisma/migrations`. Проверки схемы: `prisma validate` без `DATABASE_URL`, `prisma generate`, `npm run build`, `prisma migrate deploy` на чистой базе и проверка каскадного удаления.
 
 ### Модули backend

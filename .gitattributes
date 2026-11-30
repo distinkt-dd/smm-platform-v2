@@ -1,0 +1,4 @@
+# Скрипты запускаются в Linux-контейнере: CRLF в рабочей копии Windows
+# ломает shebang (`/bin/sh^M`), поэтому для .sh фиксируем LF.
+* text=auto
+*.sh text eol=lf
