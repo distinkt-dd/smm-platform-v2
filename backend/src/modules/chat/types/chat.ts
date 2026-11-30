@@ -33,3 +33,15 @@ export type CreateDialogInput = {
 
 /** Данные следующего сообщения в уже открытом диалоге. */
 export type CreateMessageInput = CreateDialogInput;
+
+/**
+ * Результат создания диалога: `replayed` отличает новую запись от повтора с
+ * тем же `clientId`. По нему HTTP-слой решает, отдать `201` или `200`.
+ */
+export type CreateDialogResult = CreatedDialog & { replayed: boolean };
+
+/** Результат отправки сообщения: `replayed` — запись уже была сохранена. */
+export type CreateMessageResult = {
+  message: ChatMessage;
+  replayed: boolean;
+};

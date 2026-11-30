@@ -1,12 +1,11 @@
 import { Module } from '@nestjs/common';
+import { ChatController } from './chat.controller.js';
 import { ChatService } from './chat.service.js';
 import { ChatRepository } from './repositories/chat.repository.js';
 
-/**
- * Хранение текстовых диалогов. HTTP-маршруты появятся в задаче #39, поэтому
- * контроллера здесь пока нет.
- */
+/** Защищённый API текстовых диалогов текущего пользователя. */
 @Module({
+  controllers: [ChatController],
   providers: [ChatService, ChatRepository],
   exports: [ChatService],
 })

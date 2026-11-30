@@ -120,6 +120,7 @@ describe('Хранение текстовых диалогов (e2e)', () => {
       clientId: randomUUID(),
     });
 
+    expect(created.replayed).toBe(false);
     expect(created.dialog.title).toBe('Сделаем три сторис');
     expect(created.message).toMatchObject({
       role: 'USER',
@@ -232,6 +233,7 @@ describe('Хранение текстовых диалогов (e2e)', () => {
 
     expect(repeated.dialog.id).toBe(created.dialog.id);
     expect(repeated.message.id).toBe(created.message.id);
+    expect(repeated.replayed).toBe(true);
     await expect(
       prisma.dialog.count({ where: { userId } }),
     ).resolves.toBe(1);
@@ -248,7 +250,9 @@ describe('Хранение текстовых диалогов (e2e)', () => {
       clientId: messageClientId,
     });
 
-    expect(resent.id).toBe(sent.id);
+    expect(resent.message.id).toBe(sent.message.id);
+    expect(sent.replayed).toBe(false);
+    expect(resent.replayed).toBe(true);
     await expect(
       prisma.message.count({ where: { dialogId: created.dialog.id } }),
     ).resolves.toBe(2);
