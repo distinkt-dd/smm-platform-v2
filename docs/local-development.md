@@ -24,6 +24,8 @@ docker compose --env-file backend/.env exec db pg_isready -U postgres -d db_name
 
 Сервис `backend` в Compose применяет миграции сам: `backend/docker-entrypoint.sh` выполняет `prisma migrate deploy` перед запуском приложения, а `depends_on` ждёт готовности базы. Поэтому на новом томе `docker compose --env-file backend/.env up -d --build` создаёт таблицы без ручного шага; ручной `migrate deploy` нужен только для backend, запущенного на хосте. Признак успешного старта — строка `Database is connected` в логе: `docker compose --env-file backend/.env logs backend --tail 20`. Порт 5433 доступен только с локальной машины. Контейнер хранит данные в именованном томе: обычный `docker compose --env-file backend/.env down` удаляет контейнеры и сеть, но сохраняет том. Изменение `POSTGRES_*` не меняет существующую базу в томе автоматически.
 
+Вложения диалогов хранятся отдельно от базы: в Compose каталог `/app/uploads` смонтирован томом `uploads`, поэтому файлы переживают пересоздание контейнера и удаляются вместе с томом (`docker compose ... down --volumes`). Локальный запуск backend без Docker пишет их в `UPLOAD_DIR` из `backend/.env` (по умолчанию `backend/uploads`, каталог исключён из Git).
+
 Backend проверяет наличие непустого `DATABASE_URL` при старте, затем выполняет `SELECT 1`, чтобы убедиться, что база отвечает. Если база недоступна, backend всё равно стартует и пишет в лог `Database is unreachable at startup: PrismaClientKnownRequestError (P2010)`: проверочный `SELECT 1` падает, и Prisma оборачивает ошибку драйвера (`ECONNREFUSED`) в код P2010. Готовность базы в любой момент видна по `GET /health`.
 
 После старта backend проверь готовность базы:

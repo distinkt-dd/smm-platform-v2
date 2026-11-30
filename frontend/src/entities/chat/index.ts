@@ -1,28 +1,47 @@
 export {
-    addMessage,
+    attachmentPathById,
+    attachmentUrl,
     createClientId,
     createDialog,
+    deleteDialog,
     listDialogs,
     listMessages,
+    sendMessage,
+    updateDialog,
 } from "./api/chat-api";
-export { chatMessages, messageSchema } from "./api/message-schema";
+export { dialogFormMessages, dialogSchema } from "./api/dialog-schema";
+export {
+    ATTACHMENT_LIMITS,
+    chatMessages,
+    isPhotoFile,
+    messageSchema,
+} from "./api/message-schema";
 export type {
+    Attachment,
+    AttachmentKind,
     ChatMessage,
-    CreateDialogResponse,
+    DialogRequest,
     DialogSummary,
     MessageRole,
     SendMessageRequest,
+    WorkType,
 } from "./api/types";
 export {
     chatReducer,
+    clearDialogForm,
     createInitialChatState,
     resetChat,
-    startNewDialog,
 } from "./model/chat-slice";
-export { loadChatThunk, sendMessageThunk } from "./model/thunks/chat-thunks";
+export {
+    createDialogThunk,
+    loadChatThunk,
+    openDialogThunk,
+    removeDialogThunk,
+    sendMessageThunk,
+    updateDialogThunk,
+} from "./model/thunks/chat-thunks";
 export type {
     ChatRequestError,
     LoadChatResult,
-    SendMessageInput,
-    SendMessageResult,
+    OpenDialogResult,
 } from "./model/thunks/chat-thunks";

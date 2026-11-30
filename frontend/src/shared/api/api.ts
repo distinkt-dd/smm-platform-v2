@@ -6,8 +6,11 @@ export type JsonValue =
     | JsonValue[]
     | { [key: string]: JsonValue };
 
+/** Тело запроса: JSON или форма с файлами (вложения сообщений). */
+export type ApiRequestBody = JsonValue | FormData;
+
 export type ApiRequestOptions = Omit<RequestInit, "body"> & {
-    body?: JsonValue;
+    body?: ApiRequestBody;
     token?: string;
     protected?: boolean;
 };
@@ -64,13 +67,18 @@ export function setSessionExpiredHandler(handler: () => void): void {
     onSessionExpired = handler;
 }
 
+/** Адрес backend с обязательным `VITE_API_URL`; путь всегда относительный. */
+export function apiUrl(path: string): string {
+    const baseUrl = import.meta.env.VITE_API_URL;
+    if (!baseUrl) throw new Error("Не задан VITE_API_URL");
+
+    return `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
+}
+
 export async function apiRequest<T>(
     path: string,
     options: ApiRequestOptions = {},
 ): Promise<T | undefined> {
-    const baseUrl = import.meta.env.VITE_API_URL;
-    if (!baseUrl) throw new Error("Не задан VITE_API_URL");
-
     const {
         body,
         token,
@@ -80,7 +88,10 @@ export async function apiRequest<T>(
     } = options;
     const requestSessionVersion = sessionVersion;
     const headers = new Headers(inputHeaders);
-    if (body !== undefined && !headers.has("Content-Type"))
+    // Форму с файлами отправляем как есть: `Content-Type` с границей
+    // выставляет браузер, вручную задавать его нельзя.
+    const isFormData = body instanceof FormData;
+    if (body !== undefined && !isFormData && !headers.has("Content-Type"))
         headers.set("Content-Type", "application/json");
     if (
         !["GET", "HEAD", "OPTIONS"].includes(
@@ -92,15 +103,17 @@ export async function apiRequest<T>(
 
     let response: Response;
     try {
-        response = await fetch(
-            `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`,
-            {
-                ...requestOptions,
-                credentials: "include",
-                headers,
-                body: body === undefined ? undefined : JSON.stringify(body),
-            },
-        );
+        response = await fetch(apiUrl(path), {
+            ...requestOptions,
+            credentials: "include",
+            headers,
+            body:
+                body === undefined
+                    ? undefined
+                    : isFormData
+                      ? body
+                      : JSON.stringify(body),
+        });
     } catch (error) {
         if (requestOptions.signal?.aborted) throw error;
         throw new ApiNetworkError(error);

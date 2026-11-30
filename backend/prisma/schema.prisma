@@ -77,21 +77,32 @@ enum MessageRole {
   ASSISTANT
 }
 
+enum WorkType {
+  POST
+  STORIES
+  REELS
+}
+
+enum AttachmentKind {
+  PHOTO
+  FILE
+}
+
 model Dialog {
   id String @id @default(uuid())
 
   userId String @map("user_id")
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  clientId String @map("client_id")
   title String
+  description String?
+  workType WorkType @default(POST) @map("work_type")
 
   messages Message[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  @@unique([userId, clientId])
   @@index([userId, updatedAt])
   @@map("dialogs")
 }
@@ -106,11 +117,31 @@ model Message {
   role MessageRole @default(USER)
   text String
 
+  attachments Attachment[]
+
   createdAt DateTime @default(now()) @map("created_at")
 
   @@unique([dialogId, clientId])
   @@index([dialogId, createdAt])
   @@map("messages")
+}
+
+model Attachment {
+  id String @id @default(uuid())
+
+  messageId String @map("message_id")
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  kind AttachmentKind
+  fileName String @map("file_name")
+  mimeType String @map("mime_type")
+  size Int
+  storageKey String @unique @map("storage_key")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([messageId])
+  @@map("attachments")
 }
 
 

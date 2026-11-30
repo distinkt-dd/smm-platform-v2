@@ -6,9 +6,10 @@ import { CreateMessageDto } from './create-message.dto.js';
  * Что здесь проверяем.
  *
  * Правила тела сообщения без Nest и базы: `plainToInstance` применяет
- * `@Transform`, `validate` — остальные декораторы. Обрезка краёв должна
- * происходить до проверки длины, иначе сообщение из пробелов прошло бы.
- * Отсечение лишних полей — работа `ValidationPipe` и проверяется в e2e.
+ * `@Transform`, `validate` — остальные декораторы. Текст необязателен, потому
+ * что сообщение может состоять из одних файлов; пустое сообщение без файлов
+ * отклоняет сервис. Отсечение лишних полей — работа `ValidationPipe` и
+ * проверяется в e2e.
  */
 
 /** Превращает обычный объект в экземпляр DTO (срабатывает `@Transform`). */
@@ -30,6 +31,12 @@ describe('CreateMessageDto', () => {
     ).resolves.toHaveLength(0);
   });
 
+  it('принимает сообщение без текста: оно может состоять из файлов', async () => {
+    await expect(validatePayload({ clientId: CLIENT_ID })).resolves.toHaveLength(
+      0,
+    );
+  });
+
   it('обрезает пробелы по краям, сохраняя внутренние переносы строк', async () => {
     const dto = toDto({
       text: '  Сделаем\n три   сторис  ',
@@ -40,29 +47,18 @@ describe('CreateMessageDto', () => {
     await expect(validate(dto)).resolves.toHaveLength(0);
   });
 
-  it('отклоняет текст из одних пробелов как пустой', async () => {
-    const errors = await validatePayload({
-      text: '   \n  ',
-      clientId: CLIENT_ID,
-    });
+  it('оставляет пустой текст сервису: без вложений он ответит 400', async () => {
+    const dto = toDto({ text: '   \n  ', clientId: CLIENT_ID });
 
-    expect(errors).toHaveLength(1);
-    expect(errors[0].property).toBe('text');
-    expect(errors[0].constraints).toMatchObject({
-      minLength: 'Текст сообщения не должен быть пустым!',
-    });
+    expect(dto.text).toBe('');
+    await expect(validate(dto)).resolves.toHaveLength(0);
   });
 
-  it('отклоняет отсутствующий или нестроковый текст', async () => {
-    for (const payload of [
-      { clientId: CLIENT_ID },
-      { text: 123, clientId: CLIENT_ID },
-    ]) {
-      const errors = await validatePayload(payload);
+  it('отклоняет нестроковый текст', async () => {
+    const errors = await validatePayload({ text: 123, clientId: CLIENT_ID });
 
-      expect(errors[0].property).toBe('text');
-      expect(errors[0].constraints).toHaveProperty('isString');
-    }
+    expect(errors[0].property).toBe('text');
+    expect(errors[0].constraints).toHaveProperty('isString');
   });
 
   it('принимает 2000 символов и отклоняет 2001', async () => {

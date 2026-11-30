@@ -1,21 +1,44 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+    ATTACHMENT_LIMITS,
+    clearDialogForm,
+    createDialogThunk,
     loadChatThunk,
+    openDialogThunk,
+    removeDialogThunk,
     sendMessageThunk,
-    startNewDialog,
+    updateDialogThunk,
+    type DialogRequest,
+    type DialogSummary,
 } from "../../entities/chat";
 import { useAppDispatch, useAppSelector } from "../../shared/store";
 import { Button } from "../../shared/ui";
-import { ChatComposer, ChatFeed } from "../../widgets/chat";
+import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";
+import {
+    ChatComposer,
+    ChatFeed,
+    DialogFormModal,
+    DialogList,
+    SidePanel,
+    WORK_TYPE_LABELS,
+} from "../../widgets/chat";
+
+type DialogFormState =
+    | { mode: "create" }
+    | { mode: "edit"; dialog: DialogSummary };
 
 /**
- * Экран `/`: последний диалог открывается сам, пустой список показывает
- * пустое состояние. История и отправка живут в `state.chat`, поэтому ответ
- * сервера дополняет ленту без повторной загрузки.
+ * Экран `/`: список диалогов слева, открытый диалог справа. Последний диалог
+ * открывается сам, пустой список показывает создание. История, правка и
+ * удаление живут в `state.chat`, поэтому ответ сервера дополняет ленту без
+ * повторной загрузки.
  */
 export const ChatPage = () => {
     const dispatch = useAppDispatch();
     const chat = useAppSelector((state) => state.chat);
+    const [form, setForm] = useState<DialogFormState | null>(null);
+    const [deleting, setDeleting] = useState<DialogSummary | null>(null);
+    const [listOpen, setListOpen] = useState(false);
     const started = useRef(false);
 
     useEffect(() => {
@@ -26,64 +49,232 @@ export const ChatPage = () => {
     }, [dispatch]);
 
     const load = chat.requests.load;
-    const send = chat.requests.send;
-    const loading = load.status === "pending";
-    const loadError = load.status === "rejected" ? load.error : null;
     const ready = load.status === "fulfilled";
+    const active =
+        chat.dialogs.find((dialog) => dialog.id === chat.activeDialogId) ?? null;
+    const busy =
+        chat.requests.create.status === "pending" ||
+        chat.requests.update.status === "pending" ||
+        chat.requests.delete.status === "pending";
+
+    // Лимиты считаются по всей ленте открытого диалога: они общие на диалог.
+    const used = chat.messages.reduce(
+        (totals, message) => {
+            for (const attachment of message.attachments) {
+                if (attachment.kind === "PHOTO") totals.photos += 1;
+                else totals.files += 1;
+            }
+            return totals;
+        },
+        { photos: 0, files: 0 },
+    );
+
+    const openCreate = () => {
+        dispatch(clearDialogForm("create"));
+        setListOpen(false);
+        setForm({ mode: "create" });
+    };
+
+    const openEdit = (dialog: DialogSummary) => {
+        dispatch(clearDialogForm("update"));
+        setForm({ mode: "edit", dialog });
+    };
+
+    const selectDialog = (dialogId: string) => {
+        setListOpen(false);
+        if (dialogId === chat.activeDialogId) return;
+        void dispatch(openDialogThunk({ dialogId }));
+    };
+
+    const submitForm = async (values: DialogRequest) => {
+        if (form?.mode === "edit") {
+            const result = await dispatch(
+                updateDialogThunk({ dialogId: form.dialog.id, values }),
+            );
+            if (updateDialogThunk.fulfilled.match(result)) setForm(null);
+            return;
+        }
+
+        const result = await dispatch(createDialogThunk(values));
+        if (createDialogThunk.fulfilled.match(result)) setForm(null);
+    };
+
+    const confirmDelete = async () => {
+        if (!deleting) return;
+        const result = await dispatch(
+            removeDialogThunk({ dialogId: deleting.id }),
+        );
+        if (!removeDialogThunk.fulfilled.match(result)) return;
+
+        setDeleting(null);
+        // Открываем следующий диалог или пустое состояние.
+        void dispatch(loadChatThunk());
+    };
+
+    const loadError = load.status === "rejected" ? load.error : null;
+    const list = (
+        <DialogList
+            dialogs={chat.dialogs}
+            activeDialogId={chat.activeDialogId}
+            disabled={busy || load.status === "pending"}
+            onCreate={openCreate}
+            onSelect={selectDialog}
+        />
+    );
 
     return (
-        <section className="mx-auto flex w-full min-w-0 max-w-3xl flex-1 flex-col gap-6">
-            <div className="flex flex-col gap-2">
-                <h1>Диалог</h1>
-                <p className="text-ink-muted">
-                    Опишите задачу — начнём с первого сообщения.
-                </p>
-            </div>
-            {loading && (
-                <p role="status" className="text-caption text-ink-muted">
-                    Загружаем историю…
-                </p>
-            )}
-            {loadError && (
-                <div role="alert" className="flex flex-col gap-3">
-                    <p>{loadError.message}</p>
-                    <Button
-                        className="self-start"
-                        onClick={() => {
-                            void dispatch(loadChatThunk());
-                        }}
-                    >
-                        Повторить
-                    </Button>
-                </div>
-            )}
-            {ready && (
-                <>
-                    <ChatFeed
-                        messages={chat.messages}
-                        missing={chat.dialogMissing}
-                        onStartNew={() => {
-                            dispatch(startNewDialog());
-                        }}
-                    />
-                    <div className="sticky bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))] z-0 bg-surface pt-3 phone:bottom-0">
-                        <ChatComposer
-                            pending={send.status === "pending"}
-                            error={send.error}
-                            onSend={async (text, clientId) => {
-                                const result = await dispatch(
-                                    sendMessageThunk({
-                                        dialogId: chat.activeDialogId,
-                                        text,
-                                        clientId,
-                                    }),
-                                );
-
-                                return sendMessageThunk.fulfilled.match(result);
-                            }}
-                        />
+        <section className="mx-auto flex w-full min-w-0 max-w-6xl flex-1 flex-col gap-6 phone:flex-row phone:gap-8">
+            <aside className="hidden phone:flex phone:w-64 phone:shrink-0 phone:flex-col phone:gap-3">
+                <h2 className="text-caption font-semibold">Диалоги</h2>
+                {list}
+            </aside>
+            <div className="flex min-w-0 flex-1 flex-col gap-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex min-w-0 flex-col gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setListOpen(true)}
+                            className="self-start text-caption font-semibold text-link phone:hidden"
+                        >
+                            Диалоги ({chat.dialogs.length})
+                        </button>
+                        <h1 className="break-words">
+                            {active ? active.title : "Диалог"}
+                        </h1>
+                        {active && (
+                            <p className="text-caption text-ink-muted">
+                                {WORK_TYPE_LABELS[active.workType]}
+                                {active.description
+                                    ? ` · ${active.description}`
+                                    : ""}
+                            </p>
+                        )}
                     </div>
-                </>
+                    {active && (
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                className="min-h-12 border border-line bg-surface px-4 text-ink"
+                                onClick={() => openEdit(active)}
+                                disabled={busy}
+                            >
+                                Изменить
+                            </Button>
+                            <button
+                                type="button"
+                                onClick={() => setDeleting(active)}
+                                disabled={busy}
+                                className="min-h-12 rounded-control border border-line px-4 font-semibold disabled:opacity-50"
+                            >
+                                Удалить
+                            </button>
+                        </div>
+                    )}
+                </div>
+
+                {load.status === "pending" && (
+                    <p role="status" className="text-caption text-ink-muted">
+                        Загружаем историю…
+                    </p>
+                )}
+                {loadError && (
+                    <div role="alert" className="flex flex-col gap-3">
+                        <p>{loadError.message}</p>
+                        <Button
+                            className="self-start"
+                            onClick={() => {
+                                void dispatch(loadChatThunk());
+                            }}
+                        >
+                            Повторить
+                        </Button>
+                    </div>
+                )}
+                {ready && !active && (
+                    <div className="flex flex-1 flex-col justify-center gap-3">
+                        <p className="text-ink-muted">
+                            {chat.dialogMissing
+                                ? "Диалог не найден. Создайте новый — введённые текст и файлы останутся в форме."
+                                : "Выберите диалог слева или создайте первый: название, описание и тип работы."}
+                        </p>
+                        <Button className="self-start" onClick={openCreate}>
+                            Создать диалог
+                        </Button>
+                    </div>
+                )}
+                {ready && active && (
+                    <>
+                        <ChatFeed messages={chat.messages} />
+                        <div className="sticky bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))] z-0 bg-surface pt-3 phone:bottom-0">
+                            <ChatComposer
+                                pending={chat.requests.send.status === "pending"}
+                                error={chat.requests.send.error}
+                                photosLeft={
+                                    ATTACHMENT_LIMITS.photosPerDialog -
+                                    used.photos
+                                }
+                                filesLeft={
+                                    ATTACHMENT_LIMITS.filesPerDialog -
+                                    used.files
+                                }
+                                onSend={async (payload) => {
+                                    const result = await dispatch(
+                                        sendMessageThunk({
+                                            dialogId: active.id,
+                                            ...payload,
+                                        }),
+                                    );
+
+                                    return sendMessageThunk.fulfilled.match(
+                                        result,
+                                    );
+                                }}
+                            />
+                        </div>
+                    </>
+                )}
+            </div>
+
+            {listOpen && (
+                <SidePanel title="Диалоги" onClose={() => setListOpen(false)}>
+                    {list}
+                </SidePanel>
+            )}
+
+            {form && (
+                <DialogFormModal
+                    mode={form.mode}
+                    initial={form.mode === "edit" ? form.dialog : null}
+                    pending={
+                        form.mode === "edit"
+                            ? chat.requests.update.status === "pending"
+                            : chat.requests.create.status === "pending"
+                    }
+                    error={
+                        form.mode === "edit"
+                            ? chat.requests.update.error
+                            : chat.requests.create.error
+                    }
+                    onSubmit={submitForm}
+                    onClose={() => setForm(null)}
+                />
+            )}
+
+            {deleting && (
+                <ConfirmationDialog
+                    title={`Удалить «${deleting.title}»?`}
+                    description="Диалог, его сообщения и вложения будут удалены безвозвратно."
+                    confirmLabel="Удалить диалог"
+                    pending={chat.requests.delete.status === "pending"}
+                    error={
+                        chat.requests.delete.error
+                            ? "Не удалось удалить диалог. Попробуйте ещё раз."
+                            : undefined
+                    }
+                    onCancel={() => setDeleting(null)}
+                    onConfirm={() => {
+                        void confirmDelete();
+                    }}
+                />
             )}
         </section>
     );

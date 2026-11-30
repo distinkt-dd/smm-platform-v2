@@ -1,14 +1,21 @@
 import {
     apiRequest,
+    apiUrl,
     requireResponse,
     type JsonValue,
 } from "../../../shared/api/api";
-import { DIALOGS, dialogMessages } from "../../../shared/api/endpoints";
+import {
+    attachmentPath,
+    DIALOGS,
+    dialogMessages,
+    dialogPath,
+} from "../../../shared/api/endpoints";
 import { validate, ValidationError } from "../../../shared/lib/validate";
-import { messageSchema } from "./message-schema";
+import { dialogSchema } from "./dialog-schema";
+import { chatMessages, messageSchema } from "./message-schema";
 import type {
     ChatMessage,
-    CreateDialogResponse,
+    DialogRequest,
     DialogSummary,
     SendMessageRequest,
 } from "./types";
@@ -21,15 +28,24 @@ export function createClientId(): string {
     return globalThis.crypto.randomUUID();
 }
 
+/** Адрес вложения: путь из ответа API и адрес backend из окружения. */
+export function attachmentUrl(path: string): string {
+    return apiUrl(path);
+}
+
 /**
- * Тело запроса после локальной проверки текста. `clientId` приходит готовым:
- * от него зависит защита от повтора, поэтому API его не пересоздаёт.
+ * Тело диалога после локальной проверки. Форма отправляет все три поля:
+ * пустое описание очищает его при изменении.
  */
-function toBody(data: SendMessageRequest): JsonValue {
-    const result = validate(messageSchema, data);
+function toDialogBody(values: DialogRequest): JsonValue {
+    const result = validate(dialogSchema, values);
     if (!result.success) throw new ValidationError(result.errors);
 
-    return { text: result.data.text, clientId: data.clientId };
+    return {
+        title: result.data.title,
+        description: result.data.description,
+        workType: result.data.workType,
+    };
 }
 
 export function listDialogs(): Promise<DialogSummary[]> {
@@ -38,37 +54,74 @@ export function listDialogs(): Promise<DialogSummary[]> {
     );
 }
 
+export async function createDialog(
+    values: DialogRequest,
+): Promise<DialogSummary> {
+    const body = toDialogBody(values);
+
+    return requireResponse(
+        apiRequest<DialogSummary>(DIALOGS, { method: "POST", body }),
+    );
+}
+
+export async function updateDialog(
+    dialogId: string,
+    values: DialogRequest,
+): Promise<DialogSummary> {
+    const body = toDialogBody(values);
+
+    return requireResponse(
+        apiRequest<DialogSummary>(dialogPath(dialogId), {
+            method: "PATCH",
+            body,
+        }),
+    );
+}
+
+export async function deleteDialog(dialogId: string): Promise<void> {
+    await apiRequest(dialogPath(dialogId), { method: "DELETE" });
+}
+
 export function listMessages(dialogId: string): Promise<ChatMessage[]> {
     return requireResponse(
         apiRequest<ChatMessage[]>(dialogMessages(dialogId), { method: "GET" }),
     );
 }
 
-/** `POST /me/dialogs`: создаёт диалог вместе с первым сообщением. */
-export async function createDialog(
-    data: SendMessageRequest,
-): Promise<CreateDialogResponse> {
-    const body = toBody(data);
-
-    return requireResponse(
-        apiRequest<CreateDialogResponse>(DIALOGS, {
-            method: "POST",
-            body,
-        }),
-    );
-}
-
-/** `POST /me/dialogs/:id/messages`: добавляет сообщение в открытый диалог. */
-export async function addMessage(
+/**
+ * `POST /me/dialogs/:id/messages` с формой: текст необязателен, если
+ * приложено фото или файлы.
+ */
+export async function sendMessage(
     dialogId: string,
     data: SendMessageRequest,
 ): Promise<ChatMessage> {
-    const body = toBody(data);
+    const result = validate(messageSchema, { text: data.text });
+    if (!result.success) throw new ValidationError(result.errors);
+
+    const text = result.data.text;
+    const attachments = [data.photo, ...data.files].filter(
+        (file): file is File => file instanceof File,
+    );
+
+    if (text === "" && attachments.length === 0)
+        throw new ValidationError({ text: chatMessages.textOrAttachment });
+
+    const form = new FormData();
+    form.set("clientId", data.clientId);
+    if (text !== "") form.set("text", text);
+    if (data.photo) form.set("photo", data.photo);
+    for (const file of data.files) form.append("files", file);
 
     return requireResponse(
         apiRequest<ChatMessage>(dialogMessages(dialogId), {
             method: "POST",
-            body,
+            body: form,
         }),
     );
+}
+
+/** Адрес вложения по его `id`, если в ответе был только идентификатор. */
+export function attachmentPathById(attachmentId: string): string {
+    return attachmentPath(attachmentId);
 }

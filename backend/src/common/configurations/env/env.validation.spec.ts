@@ -16,14 +16,29 @@ describe('envSchema', () => {
     const result = envSchema.safeParse({ ...validEnv, PORT: '3000' });
 
     expect(result.success).toBe(true);
-    expect(result.data).toEqual({ ...validEnv, PORT: 3000 });
+    expect(result.data).toEqual({
+      ...validEnv,
+      PORT: 3000,
+      UPLOAD_DIR: './uploads',
+    });
   });
 
-  it('подставляет PORT по умолчанию, если переменная не задана', () => {
+  it('подставляет PORT и UPLOAD_DIR по умолчанию', () => {
     const result = envSchema.safeParse(validEnv);
 
     expect(result.success).toBe(true);
     expect(result.data?.PORT).toBe(3000);
+    expect(result.data?.UPLOAD_DIR).toBe('./uploads');
+  });
+
+  it('берёт UPLOAD_DIR из окружения', () => {
+    const result = envSchema.safeParse({
+      ...validEnv,
+      UPLOAD_DIR: '/app/uploads',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.data?.UPLOAD_DIR).toBe('/app/uploads');
   });
 
   it('сообщает обо всех отсутствующих переменных сразу', () => {

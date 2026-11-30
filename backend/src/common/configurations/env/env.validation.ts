@@ -33,6 +33,9 @@ export const envSchema = z.object({
     .min(1, 'must be between 1 and 65535')
     .max(65535, 'must be between 1 and 65535')
     .default(3000),
+  // Каталог вложений: относительный путь считается от каталога запуска
+  // backend, в Compose сюда смотрит именованный том.
+  UPLOAD_DIR: z.string().trim().min(1).default('./uploads'),
 });
 
 export type Env = z.infer<typeof envSchema>;
