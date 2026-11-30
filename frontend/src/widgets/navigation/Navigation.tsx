@@ -3,12 +3,9 @@ import { NavLink } from 'react-router'
 const items = [
 	{
 		to: '/',
-		label: 'Главная',
+		label: 'Диалог',
 		icon: (
-			<>
-				<path d='M3 10.5 12 3l9 7.5' />
-				<path d='M5.5 9.5V21h13V9.5M9 21v-7h6v7' />
-			</>
+			<path d='M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z' />
 		),
 	},
 	{
