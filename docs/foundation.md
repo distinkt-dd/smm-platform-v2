@@ -68,6 +68,12 @@ flowchart TD
 
 При остановке приложения соединение закрывается: точка входа `backend/src/main.ts` включает `app.enableShutdownHooks()`, поэтому по `SIGTERM` и `SIGINT` выполняется `onModuleDestroy` с `$disconnect()` и `pool.end()`. В контейнере `backend/Dockerfile` запускает `node dist/main.js` без обёртки npm, чтобы сигнал остановки приходил процессу Node напрямую.
 
+### Подключение VK
+
+`SocialModule` обслуживает `GET /social/vk` и `POST /social/vk/{start,complete,confirm,cancel,check,disconnect}`. Запросы используют cookie `access_token` и общую CSRF-проверку. У каждого нового JWT свой `jti`. Попытка OAuth действует 10 минут и привязана к пользователю, хэшу JWT и отдельной cookie браузера. Сервер использует `vkid.personal_info` и PKCE, проверяет `state` и совпадение ID пользователя VK. OAuth-код можно обменять один раз. Привязка записывается после подтверждения. PostgreSQL хранит `SocialConnection` и `SocialAttempt`, credentials зашифрованы AES-256-GCM. API возвращает метаданные и требует повторного подключения при отзыве доступа VK. Операции с токенами сериализуются в одном процессе API.
+
+Точки входа — `backend/src/modules/social`, `frontend/src/entities/vk-connection/api.ts` и `frontend/src/widgets/profile/VkConnection.tsx`. `frontend/src/main.tsx` удаляет параметры возврата из адреса до запуска роутера. Блок профиля использует общий транспорт и диалог подтверждения. Проверки — `backend/test/social.e2e-spec.ts` с PostgreSQL и подменённым VK, `frontend/tests/vk-connection.test.tsx` с проверкой callback под StrictMode. [Локальный запуск](local-development.md#локальный-пилот-vk-id)
+
 ## Frontend
 
 - Точка входа: `frontend/src/main.tsx`; стартовый компонент: `frontend/src/App.tsx`; маршрут `/` ведёт на `ChatPage` из `frontend/src/pages`, там же открывается последний диалог.

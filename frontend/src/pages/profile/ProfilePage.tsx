@@ -5,6 +5,7 @@ import { useAppDispatch, useAppSelector } from '../../shared/store'
 import { Button, FormContainer } from '../../shared/ui'
 import { ConfirmationDialog } from '../../shared/ui/confirmation-dialog'
 import { ProfileForm, ServicesList, FactsList } from '../../widgets/profile'
+import { VkConnection } from '../../widgets/profile/VkConnection'
 
 export const ProfilePage = () => {
 	const dispatch = useAppDispatch()
@@ -51,6 +52,7 @@ export const ProfilePage = () => {
 					</div>
 				)}
 				{!loading && <ProfileForm key={profile?.id ?? 'new'} profile={profile} />}
+				<VkConnection />
 				<button type='button' className='min-h-12 self-start rounded-control border border-line px-5 font-semibold' onClick={() => {
 					dispatch(clearAuthFeedback({ operation: 'logout' }))
 					setConfirmLogout(true)

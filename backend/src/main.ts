@@ -12,6 +12,7 @@ async function bootstrap() {
   app.enableCors(corsOptions)
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.enableShutdownHooks();
-  await app.listen(envService.appPort);
+  if (envService.appHost) await app.listen(envService.appPort, envService.appHost);
+  else await app.listen(envService.appPort);
 }
 await bootstrap();

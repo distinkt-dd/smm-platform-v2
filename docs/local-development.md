@@ -36,6 +36,25 @@ curl.exe -s -w "`n%{http_code}`n" http://localhost:3000/health
 
 Ожидаемые ответы: `{"status":"ok","database":"up"}` с кодом `200` при работающей базе и `{"status":"error","database":"down"}` с кодом `503`, когда PostgreSQL остановлен.
 
+## Локальный пилот VK ID
+
+VK ID возвращает пользователя на `https://smm.local.test/profile`. Для этого адрес `smm.local.test` должен указывать на `127.0.0.1`, а Windows и браузер должны доверять локальному сертификату. Пилоты v1 и v2 используют один порт 443, поэтому запускаются по очереди. Vite принимает HTTPS и проксирует `/api` на backend `127.0.0.1:3000`.
+
+В `backend/.env` нужны `VK_CLIENT_ID=54880279`, `VK_REDIRECT_URI=https://smm.local.test/profile` и `SOCIAL_ENCRYPTION_KEY`. Ключ должен быть отдельным и сохраняться между запусками. При первом запуске сгенерируй 32 случайных байта в base64 и сохрани результат только в `backend/.env`. Для развёртывания через Compose приложение читает те же три переменные из окружения.
+
+1. Из корня запусти `docker compose --env-file backend/.env up -d --wait db`. Из `backend` выполни `npm exec --no -- prisma generate`, `npm exec --no -- prisma migrate deploy` и `npm run build`. В том же каталоге задай `$env:NODE_ENV = 'production'` для Secure-cookie и `$env:API_HOST = '127.0.0.1'` для локального адреса, затем запусти `node dist/main.js`.
+2. Из `frontend` укажи путь к PFX через `VK_DEV_HTTPS_PFX`, его пароль через `VK_DEV_HTTPS_PASSPHRASE` и выставь `VITE_API_URL=/api`. Для настроенного локального пилота экспорт сертификата и пароль, защищённый Windows DPAPI текущего пользователя, лежат в `frontend/.tmp/vk-pilot`. Запуск в PowerShell:
+
+   ```powershell
+   $env:VK_DEV_HTTPS_PFX = (Resolve-Path .tmp/vk-pilot/smm.local.test.pfx).Path
+   $vkPassword = Get-Content .tmp/vk-pilot/pfx-passphrase.dpapi | ConvertTo-SecureString
+   $env:VK_DEV_HTTPS_PASSPHRASE = [System.Net.NetworkCredential]::new('', $vkPassword).Password
+   $env:VITE_API_URL = '/api'
+   npm run dev
+   ```
+
+3. Проверь `https://smm.local.test/api/health`. Затем войди в SMM Platform 2, открой `https://smm.local.test/profile`, нажми «Подключить ВКонтакте» и подтверди доступ у VK. После возврата подтверди привязку и нажми «Проверить доступ». При перезапуске API привязка должна сохраниться.
+
 ## Проверки без Docker
 
 После установки зависимостей через `npm ci` в каталоге соответствующего приложения выбери команды под задачу.

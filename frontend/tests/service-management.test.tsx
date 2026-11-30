@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppStore } from "../src/app/store";
 import { ProfilePage } from "../src/pages/profile/ProfilePage";
 
+vi.mock('../src/widgets/profile/VkConnection', () => ({ VkConnection: () => null }))
+
 const service = { id: "s1", title: "Стрижка", description: "Описание" };
 const profile = {
     id: "p1",

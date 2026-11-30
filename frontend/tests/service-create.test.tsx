@@ -7,6 +7,8 @@ import { createServiceThunk, loadProfileThunk, resetProfile } from '../src/entit
 import { serviceSchema } from '../src/entities/services'
 import { ProfilePage } from '../src/pages/profile/ProfilePage'
 
+vi.mock('../src/widgets/profile/VkConnection', () => ({ VkConnection: () => null }))
+
 const profile = { id: 'profile-1', displayName: 'Анна', specialization: 'Стилист', about: null, confirmedFacts: [], services: [] }
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })

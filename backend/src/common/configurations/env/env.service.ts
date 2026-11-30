@@ -14,6 +14,10 @@ export class EnvConfig {
     return this.configService.getOrThrow('PORT');
   }
 
+  get appHost(): string | undefined {
+    return this.configService.get('API_HOST');
+  }
+
   get jwtSecret(): string {
     return this.configService.getOrThrow('JWT_SECRET');
   }
