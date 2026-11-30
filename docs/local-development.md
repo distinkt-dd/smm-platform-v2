@@ -6,7 +6,7 @@
 
 В Windows используй Node.js 26.13.0 с npm 11.20.0 как ориентир локального окружения. Эти версии указаны в [отчёте о проверке frontend](https://github.com/distinkt-dd/smm-platform-v2/issues/1). Оба Dockerfile используют Node.js 24 и npm из базового образа. [Проверка Docker Compose](https://github.com/distinkt-dd/smm-platform-v2/issues/2) подтверждает запуск обоих приложений в этом окружении.
 
-Проверь локальные версии командами `node --version` и `npm --version`. Создай `backend/.env` по инструкции ниже. Создай `frontend/.env.local` из `frontend/.env.example`, если файла ещё нет: Vite читает `VITE_API_URL` при запуске, после изменения файла его необходимо перезапустить. Из каталога `backend` выполни `npm ci` и `npm run start:dev`. В отдельном терминале из `frontend` выполни `npm ci` и `npm run dev`. Backend по умолчанию отвечает на `http://localhost:3000/`. Адрес frontend Vite выводит в терминале.
+Проверь локальные версии командами `node --version` и `npm --version`. Создай `backend/.env` по инструкции ниже. Создай `frontend/.env.local` из `frontend/.env.example`, если файла ещё нет: Vite читает `VITE_API_URL` при запуске, после изменения файла его необходимо перезапустить. Из каталога `backend` выполни `npm ci`, затем `npm exec --no -- prisma generate` — клиент Prisma генерируется в `src/generated/prisma` и в Git не хранится, поэтому без этого шага сборка и запуск падают на импортах клиента. При поднятой базе примени миграции командой `npm exec --no -- prisma migrate deploy` (в Docker Compose этот шаг выполняется автоматически, см. ниже) и запусти `npm run start:dev`. В отдельном терминале из `frontend` выполни `npm ci` и `npm run dev`. Backend по умолчанию отвечает на `http://localhost:3000/`. Адрес frontend Vite выводит в терминале.
 
 ## Локальный PostgreSQL и переменные окружения
 
@@ -20,7 +20,9 @@ docker compose --env-file backend/.env ps
 docker compose --env-file backend/.env exec db pg_isready -U postgres -d db_name
 ```
 
-Для последней команды подставь пользователя и базу из своего `.env`. Ожидаются статус `Up (healthy)` и сообщение `accepting connections`. Порт 5433 доступен только с локальной машины. Контейнер хранит данные в именованном томе: обычный `docker compose --env-file backend/.env down` удаляет контейнеры и сеть, но сохраняет том. Изменение `POSTGRES_*` не меняет существующую базу в томе автоматически.
+Для последней команды подставь пользователя и базу из своего `.env`. Ожидаются статус `Up (healthy)` и сообщение `accepting connections`.
+
+Сервис `backend` в Compose применяет миграции сам: `backend/docker-entrypoint.sh` выполняет `prisma migrate deploy` перед запуском приложения, а `depends_on` ждёт готовности базы. Поэтому на новом томе `docker compose --env-file backend/.env up -d --build` создаёт таблицы без ручного шага; ручной `migrate deploy` нужен только для backend, запущенного на хосте. Признак успешного старта — строка `Database is connected` в логе: `docker compose --env-file backend/.env logs backend --tail 20`. Порт 5433 доступен только с локальной машины. Контейнер хранит данные в именованном томе: обычный `docker compose --env-file backend/.env down` удаляет контейнеры и сеть, но сохраняет том. Изменение `POSTGRES_*` не меняет существующую базу в томе автоматически.
 
 Backend проверяет наличие непустого `DATABASE_URL` при старте, затем выполняет `SELECT 1`, чтобы убедиться, что база отвечает. Если база недоступна, backend всё равно стартует и пишет в лог `Database is unreachable at startup: PrismaClientKnownRequestError (P2010)`: проверочный `SELECT 1` падает, и Prisma оборачивает ошибку драйвера (`ECONNREFUSED`) в код P2010. Готовность базы в любой момент видна по `GET /health`.
 
@@ -57,5 +59,7 @@ docker compose --env-file backend/.env ps
 ```
 
 Backend и frontend должны иметь статус `Up`; если база запущена, её статус должен быть `Up (healthy)`. Backend доступен по адресу http://localhost:3000, готовность базы подтверждает `GET /health` (`200 {"status":"ok","database":"up"}`). Frontend доступен по адресу http://localhost:8080 и показывает стартовую страницу со счётчиком.
+
+На новом томе таблицы создаются миграциями из `backend/docker-entrypoint.sh`: отдельный `prisma migrate deploy` вручную не нужен. Проверить состав таблиц можно командой `docker compose --env-file backend/.env exec db psql -U <пользователь> -d <база> -c "\dt"` — в списке должны быть `users`, `master_profiles`, `services`, `confirmed_facts` и `_prisma_migrations`.
 
 Для проверки перезапуска выполни `docker compose --env-file backend/.env restart` и снова открой оба адреса. Для остановки и удаления контейнеров и сети Compose выполни `docker compose --env-file backend/.env down`. Собранные образы при этом сохраняются.
