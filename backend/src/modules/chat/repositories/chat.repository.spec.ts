@@ -163,7 +163,7 @@ describe('ChatRepository', () => {
         'Текст',
         CLIENT_ID,
       ),
-    ).resolves.toEqual({ dialog: DIALOG, message: MESSAGE });
+    ).resolves.toEqual({ dialog: DIALOG, message: MESSAGE, replayed: false });
 
     expect(tx.dialog.create).toHaveBeenCalledWith({
       data: { userId: USER_ID, clientId: CLIENT_ID, title: DIALOG.title },
@@ -194,7 +194,7 @@ describe('ChatRepository', () => {
         'Текст',
         CLIENT_ID,
       ),
-    ).resolves.toEqual({ dialog: DIALOG, message: MESSAGE });
+    ).resolves.toEqual({ dialog: DIALOG, message: MESSAGE, replayed: true });
 
     expect(prisma.dialog.findUnique).toHaveBeenCalledTimes(1);
   });
@@ -216,7 +216,7 @@ describe('ChatRepository', () => {
 
     await expect(
       repository.addMessageByUserId(USER_ID, DIALOG_ID, 'Повтор', CLIENT_ID),
-    ).resolves.toEqual(MESSAGE);
+    ).resolves.toEqual({ message: MESSAGE, replayed: true });
 
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -234,7 +234,7 @@ describe('ChatRepository', () => {
         'Новый текст',
         CLIENT_ID,
       ),
-    ).resolves.toEqual(MESSAGE);
+    ).resolves.toEqual({ message: MESSAGE, replayed: false });
 
     expect(tx.message.create).toHaveBeenCalledWith({
       data: {
@@ -260,7 +260,7 @@ describe('ChatRepository', () => {
 
     await expect(
       repository.addMessageByUserId(USER_ID, DIALOG_ID, 'Текст', CLIENT_ID),
-    ).resolves.toEqual(MESSAGE);
+    ).resolves.toEqual({ message: MESSAGE, replayed: true });
   });
 
   it('пробрасывает ошибку, которая не является нарушением уникальности', async () => {

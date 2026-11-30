@@ -2,7 +2,11 @@ import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ChatService } from './chat.service.js';
 import { ChatRepository } from './repositories/chat.repository.js';
-import { ChatMessage, CreatedDialog } from './types/chat.js';
+import {
+  ChatMessage,
+  CreateDialogResult,
+  CreatedDialog,
+} from './types/chat.js';
 
 /**
  * Что здесь проверяем.
@@ -10,7 +14,8 @@ import { ChatMessage, CreatedDialog } from './types/chat.js';
  * `ChatService` отвечает за то, что не зависит от базы: обрезает текст,
  * собирает заголовок диалога и превращает отказ репозитория (`null`) в `404`.
  * Репозиторий заменён моком, поэтому тест не требует PostgreSQL.
- * Маршруты и коды ответов появятся вместе с контроллером в задаче #39.
+ * Маршруты, коды ответов и валидация проверяются в `chat.controller.spec.ts`
+ * и `backend/test/chat-api.e2e-spec.ts`.
  */
 
 const USER_ID = '2f1c6a52-6f9f-4a4e-9b1f-9d1c1e0b8a11';
@@ -34,6 +39,11 @@ const CREATED: CreatedDialog = {
   },
   message: MESSAGE,
 };
+
+// Новый диалог и повтор с тем же `clientId`: сервис отдаёт ответ репозитория
+// как есть, признак `replayed` задаёт HTTP-статус.
+const CREATED_RESULT: CreateDialogResult = { ...CREATED, replayed: false };
+const REPLAYED_RESULT: CreateDialogResult = { ...CREATED, replayed: true };
 
 describe('ChatService', () => {
   let service: ChatService;
@@ -62,14 +72,14 @@ describe('ChatService', () => {
   });
 
   it('создаёт диалог из обрезанного текста и схлопнутого заголовка', async () => {
-    chatRepository.createDialogWithMessage.mockResolvedValue(CREATED);
+    chatRepository.createDialogWithMessage.mockResolvedValue(CREATED_RESULT);
 
     await expect(
       service.createDialog(USER_ID, {
         text: '  Сделаем\n три   сторис  ',
         clientId: CLIENT_ID,
       }),
-    ).resolves.toEqual(CREATED);
+    ).resolves.toEqual(CREATED_RESULT);
 
     // В сообщении сохраняется перенос строки, в заголовке — нет.
     expect(chatRepository.createDialogWithMessage).toHaveBeenCalledWith(
@@ -104,6 +114,14 @@ describe('ChatService', () => {
     );
   });
 
+  it('пробрасывает признак повтора создания диалога', async () => {
+    chatRepository.createDialogWithMessage.mockResolvedValue(REPLAYED_RESULT);
+
+    await expect(
+      service.createDialog(USER_ID, { text: 'Текст', clientId: CLIENT_ID }),
+    ).resolves.toEqual(REPLAYED_RESULT);
+  });
+
   it('возвращает диалоги владельца в порядке репозитория', async () => {
     const dialogs = [CREATED.dialog];
     chatRepository.findDialogsByUserId.mockResolvedValue(dialogs);
@@ -136,14 +154,17 @@ describe('ChatService', () => {
   });
 
   it('добавляет сообщение в диалог и отдаёт его', async () => {
-    chatRepository.addMessageByUserId.mockResolvedValue(MESSAGE);
+    chatRepository.addMessageByUserId.mockResolvedValue({
+      message: MESSAGE,
+      replayed: false,
+    });
 
     await expect(
       service.addMessage(USER_ID, DIALOG_ID, {
         text: '  Добавим уточнение  ',
         clientId: CLIENT_ID,
       }),
-    ).resolves.toEqual(MESSAGE);
+    ).resolves.toEqual({ message: MESSAGE, replayed: false });
 
     expect(chatRepository.addMessageByUserId).toHaveBeenCalledWith(
       USER_ID,
@@ -151,6 +172,20 @@ describe('ChatService', () => {
       'Добавим уточнение',
       CLIENT_ID,
     );
+  });
+
+  it('пробрасывает признак повтора отправки сообщения', async () => {
+    chatRepository.addMessageByUserId.mockResolvedValue({
+      message: MESSAGE,
+      replayed: true,
+    });
+
+    await expect(
+      service.addMessage(USER_ID, DIALOG_ID, {
+        text: 'Повтор',
+        clientId: CLIENT_ID,
+      }),
+    ).resolves.toEqual({ message: MESSAGE, replayed: true });
   });
 
   it('отвечает 404, когда добавлять некуда', async () => {

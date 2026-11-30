@@ -3,8 +3,9 @@ import { ChatRepository } from './repositories/chat.repository.js';
 import {
   ChatMessage,
   CreateDialogInput,
+  CreateDialogResult,
   CreateMessageInput,
-  CreatedDialog,
+  CreateMessageResult,
   DialogSummary,
 } from './types/chat.js';
 
@@ -23,7 +24,7 @@ export class ChatService {
   async createDialog(
     userId: string,
     input: CreateDialogInput,
-  ): Promise<CreatedDialog> {
+  ): Promise<CreateDialogResult> {
     const text = input.text.trim();
 
     return await this.chatRepository.createDialogWithMessage(
@@ -58,21 +59,21 @@ export class ChatService {
     userId: string,
     dialogId: string,
     input: CreateMessageInput,
-  ): Promise<ChatMessage> {
+  ): Promise<CreateMessageResult> {
     const text = input.text.trim();
 
-    const message = await this.chatRepository.addMessageByUserId(
+    const result = await this.chatRepository.addMessageByUserId(
       userId,
       dialogId,
       text,
       input.clientId,
     );
 
-    if (!message) {
+    if (!result) {
       throw new NotFoundException('Диалог не найден!');
     }
 
-    return message;
+    return result;
   }
 
   private makeTitle(text: string): string {

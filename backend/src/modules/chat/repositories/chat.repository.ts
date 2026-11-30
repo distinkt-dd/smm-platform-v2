@@ -3,6 +3,8 @@ import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import {
   ChatMessage,
+  CreateDialogResult,
+  CreateMessageResult,
   CreatedDialog,
   DialogSummary,
 } from '../types/chat.js';
@@ -69,16 +71,17 @@ export class ChatRepository {
   /**
    * Создаёт диалог и его первое сообщение одной транзакцией: записи без
    * сообщения не остаётся. Уникальный индекс `(user_id, client_id)` не
-   * пропускает повтор; в этом случае возвращаются уже сохранённые записи.
+   * пропускает повтор; в этом случае возвращаются уже сохранённые записи с
+   * `replayed: true`, чтобы HTTP-слой отличил повтор от создания.
    */
   async createDialogWithMessage(
     userId: string,
     title: string,
     text: string,
     clientId: string,
-  ): Promise<CreatedDialog> {
+  ): Promise<CreateDialogResult> {
     try {
-      return await this.prismaService.$transaction(async (tx) => {
+      const created = await this.prismaService.$transaction(async (tx) => {
         const dialog = await tx.dialog.create({
           data: { userId, clientId, title },
           select: DIALOG_PUBLIC_SELECT,
@@ -91,6 +94,8 @@ export class ChatRepository {
 
         return { dialog, message };
       });
+
+      return { ...created, replayed: false };
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         const existing = await this.findDialogByUserAndClientId(
@@ -99,7 +104,7 @@ export class ChatRepository {
         );
 
         if (existing) {
-          return existing;
+          return { ...existing, replayed: true };
         }
       }
 
@@ -141,14 +146,14 @@ export class ChatRepository {
   /**
    * Добавляет сообщение в диалог владельца и двигает время активности диалога.
    * `null` — диалога нет или он чужой. Повтор с тем же `clientId` возвращает
-   * уже сохранённое сообщение и ничего не создаёт.
+   * уже сохранённое сообщение с `replayed: true` и ничего не создаёт.
    */
   async addMessageByUserId(
     userId: string,
     dialogId: string,
     text: string,
     clientId: string,
-  ): Promise<ChatMessage | null> {
+  ): Promise<CreateMessageResult | null> {
     const dialog = await this.prismaService.dialog.findFirst({
       where: { id: dialogId, userId },
       select: { id: true },
@@ -164,12 +169,12 @@ export class ChatRepository {
     );
 
     if (existing) {
-      return existing;
+      return { message: existing, replayed: true };
     }
 
     try {
-      return await this.prismaService.$transaction(async (tx) => {
-        const message = await tx.message.create({
+      const message = await this.prismaService.$transaction(async (tx) => {
+        const created = await tx.message.create({
           data: { dialogId, clientId, role: 'USER', text },
           select: MESSAGE_PUBLIC_SELECT,
         });
@@ -180,8 +185,10 @@ export class ChatRepository {
           data: { updatedAt: new Date() },
         });
 
-        return message;
+        return created;
       });
+
+      return { message, replayed: false };
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         const raced = await this.findMessageByDialogAndClientId(
@@ -190,7 +197,7 @@ export class ChatRepository {
         );
 
         if (raced) {
-          return raced;
+          return { message: raced, replayed: true };
         }
       }
 
