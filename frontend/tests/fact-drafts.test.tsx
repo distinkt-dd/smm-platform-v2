@@ -12,6 +12,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createAppStore } from "../src/app/store";
 import { loginThunk } from "../src/entities/auth";
 import { ProfilePage } from "../src/pages/profile/ProfilePage";
+
+vi.mock('../src/widgets/profile/VkConnection', () => ({ VkConnection: () => null }))
 const user = { id: "u1", email: "user@example.com", createdAt: "2026-01-01" };
 const fact = { id: "f1", text: "Опыт 5 лет" };
 const profile = {

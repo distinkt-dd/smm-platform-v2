@@ -11,6 +11,8 @@ import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createAppStore } from "../src/app/store";
 import { ProfilePage } from "../src/pages/profile/ProfilePage";
+
+vi.mock('../src/widgets/profile/VkConnection', () => ({ VkConnection: () => null }))
 import { updateFact, createFact } from "../src/entities/profile";
 const profile = {
     id: "p1",

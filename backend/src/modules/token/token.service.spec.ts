@@ -29,7 +29,10 @@ describe('TokenService', () => {
     jwtService.signAsync.mockResolvedValue('test-token');
 
     const result = await service.generateAccessToken({ id: 'user-123', email: 'user@example.com' });
-    expect(jwtService.signAsync).toHaveBeenCalledWith({ sub: 'user-123', email: 'user@example.com' });
+    expect(jwtService.signAsync).toHaveBeenCalledWith(
+      { sub: 'user-123', email: 'user@example.com' },
+      { jwtid: expect.any(String) },
+    );
     expect(result).toBe('test-token');
   })
 });
