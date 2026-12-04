@@ -82,6 +82,25 @@
 		outline-offset: 3px;
 	}
 
+	:where(button, input:is([type='button'], [type='submit'], [type='reset'])):enabled,
+	:where(.motion-action) {
+		cursor: pointer;
+	}
+
+	:where(button, input:is([type='button'], [type='submit'], [type='reset'])):disabled {
+		cursor: not-allowed;
+	}
+
+	@media (hover: hover) {
+		:where(button:enabled, input:is([type='button'], [type='submit'], [type='reset']):enabled, .motion-action):hover {
+			opacity: 0.84;
+		}
+	}
+
+	:where(button:enabled, input:is([type='button'], [type='submit'], [type='reset']):enabled, .motion-action):active {
+		opacity: 0.74;
+	}
+
 	@media (width < 760px) {
 		body {
 			font-size: 14px;
@@ -102,4 +121,44 @@
 			transition-duration: 0.01ms !important;
 		}
 	}
+}
+
+@layer components {
+	.skeleton-block {
+		border-radius: var(--radius-control);
+		background: var(--color-line);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	@layer base {
+		:where(button, input:is([type='button'], [type='submit'], [type='reset']), .motion-action) {
+			transition: opacity 140ms ease-out, background-color 140ms ease-out,
+				border-color 140ms ease-out, color 140ms ease-out;
+		}
+	}
+
+	@layer components {
+		.motion-enter {
+			animation: motion-enter 200ms ease-out;
+		}
+
+		dialog[open], dialog[open]::backdrop {
+			animation: motion-enter 160ms ease-out;
+		}
+
+		.skeleton-block {
+			animation: skeleton-pulse 1.4s ease-in-out infinite alternate;
+		}
+	}
+}
+
+@keyframes motion-enter {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+
+@keyframes skeleton-pulse {
+	from { opacity: 0.52; }
+	to { opacity: 1; }
 }

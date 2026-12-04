@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { clearAuthFeedback, logoutThunk } from '../../entities/auth'
 import { loadProfileThunk } from '../../entities/profile'
 import { useAppDispatch, useAppSelector } from '../../shared/store'
-import { Button, FormContainer } from '../../shared/ui'
+import { Button, FormContainer, LoadingSkeleton } from '../../shared/ui'
 import { ConfirmationDialog } from '../../shared/ui/confirmation-dialog'
 import { ProfileForm, ServicesList, FactsList } from '../../widgets/profile'
 import { VkConnection } from '../../widgets/profile/VkConnection'
@@ -24,7 +24,7 @@ export const ProfilePage = () => {
 		void dispatch(loadProfileThunk())
 	}, [dispatch])
 
-	const loading = load.status === 'pending' && !profile
+	const loading = !profile && (load.status === 'idle' || load.status === 'pending')
 	const loadError = load.status === 'rejected' ? load.error : null
 
 	return (
@@ -37,9 +37,10 @@ export const ProfilePage = () => {
 					</p>
 				</div>
 				{loading && (
-					<p role='status' className='text-caption text-ink-muted'>
-						Загружаем профиль…
-					</p>
+					<LoadingSkeleton
+						label='Загружаем профиль…'
+						blocks={['h-12 w-full', 'h-12 w-full', 'h-28 w-full', 'h-12 w-28']}
+					/>
 				)}
 				{loadError && (
 					<div role='alert' className='flex flex-col gap-3'>

@@ -162,7 +162,7 @@ export class ChatService {
     }
 
     const files = [
-      ...(uploads.photo ? [uploads.photo] : []),
+      ...(uploads.photos ?? (uploads.photo ? [uploads.photo] : [])),
       ...uploads.files,
     ];
 
@@ -174,12 +174,6 @@ export class ChatService {
       (file) => attachmentKindOf(file) === 'PHOTO',
     ).length;
     const otherFiles = files.length - photos;
-
-    if (photos > ATTACHMENT_LIMITS.photosPerMessage) {
-      throw new BadRequestException(
-        'К сообщению можно прикрепить только одно фото!',
-      );
-    }
 
     if (otherFiles > ATTACHMENT_LIMITS.filesPerMessage) {
       throw new BadRequestException(

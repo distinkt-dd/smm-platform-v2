@@ -1,5 +1,7 @@
 import { Navigate, Outlet, useLocation } from "react-router";
 
+import { LoadingSkeleton } from "../LoadingSkeleton";
+
 type Props = {
     authenticated: boolean;
     loading: boolean;
@@ -14,7 +16,13 @@ export function ProtectedRoute({
     retry,
 }: Props) {
     const location = useLocation();
-    if (loading) return <p role="status">Проверяем сессию…</p>;
+    if (loading)
+        return (
+            <LoadingSkeleton
+                label="Проверяем сессию…"
+                blocks={["h-9 w-40", "h-5 w-56 max-w-full", "h-20 w-full max-w-preview"]}
+            />
+        );
     if (unavailable)
         return (
             <div role="alert">

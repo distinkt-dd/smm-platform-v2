@@ -216,7 +216,7 @@ it("изменяет диалог из формы", async () => {
     renderApp();
 
     await screen.findByText("Первое сообщение");
-    fireEvent.click(screen.getByRole("button", { name: "Изменить" }));
+    fireEvent.click(screen.getByRole("button", { name: "Изменить контекст диалога" }));
 
     const modal = screen.getByRole("dialog");
     const title = within(modal).getByLabelText("Название") as HTMLInputElement;
@@ -256,7 +256,7 @@ it("удаляет диалог после подтверждения и отк�
     renderApp();
 
     await screen.findByText("Первое сообщение");
-    fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+    fireEvent.click(screen.getByRole("button", { name: "Удалить диалог" }));
 
     const confirm = screen.getByRole("dialog");
     expect(within(confirm).getByText(/безвозвратно/)).toBeTruthy();
@@ -327,7 +327,7 @@ it("прикладывает фото и файл к сообщению", async 
     expect((form.getAll("files") as File[])[0].name).toBe("brief.pdf");
 });
 
-it("не даёт приложить второе фото к одному сообщению", async () => {
+it("позволяет приложить несколько фото к одному сообщению", async () => {
     stubFetch({ "/me/dialogs": () => Response.json([dialog]) });
     renderApp();
 
@@ -341,12 +341,8 @@ it("не даёт приложить второе фото к одному со�
         },
     });
 
-    expect(
-        screen.getByText("К сообщению можно прикрепить только одно фото!"),
-    ).toBeTruthy();
-    // Первое фото осталось выбрано.
     expect(screen.getByText("one.png")).toBeTruthy();
-    expect(screen.queryByText("two.png")).toBeNull();
+    expect(screen.getByText("two.png")).toBeTruthy();
 });
 
 it("сохраняет текст и повторяет сбой сети с тем же clientId", async () => {
@@ -382,4 +378,48 @@ it("сохраняет текст и повторяет сбой сети с т�
     const forms = postBodies(mock, "/me/dialogs/dialog-1/messages");
     expect(forms).toHaveLength(2);
     expect(forms[0].get("clientId")).toBe(forms[1].get("clientId"));
+});
+
+it("добавляет диктовку в черновик и ждёт отправки пользователем", async () => {
+    const stopTrack = vi.fn();
+    const getUserMedia = vi.fn().mockResolvedValue({
+        getTracks: () => [{ stop: stopTrack }],
+    });
+    vi.stubGlobal("navigator", Object.create(navigator, {
+        mediaDevices: { value: { getUserMedia } },
+    }));
+    vi.stubGlobal("MediaRecorder", class {
+        static isTypeSupported = () => true;
+        mimeType = "audio/webm;codecs=opus";
+        state = "inactive";
+        ondataavailable?: (event: { data: Blob }) => void;
+        onstop?: () => void;
+
+        start() {
+            this.state = "recording";
+        }
+
+        stop() {
+            this.state = "inactive";
+            this.ondataavailable?.({ data: new Blob(["voice"]) });
+            this.onstop?.();
+        }
+    });
+    const mock = stubFetch({
+        "/me/dialogs": () => Response.json([dialog]),
+        "/me/dialogs/transcription": () => Response.json({ text: "добавим совет" }),
+        "/dialog-1/messages": () => Response.json([]),
+    });
+
+    renderApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Диктовать" }));
+    const stop = await screen.findByRole("button", { name: "Закончить запись" });
+    fireEvent.change(composer(), { target: { value: "Пост про уход." } });
+    fireEvent.click(stop);
+
+    await waitFor(() => expect(composer().value).toBe("Пост про уход. добавим совет"));
+    expect(stopTrack).toHaveBeenCalled();
+    const [form] = postBodies(mock, "/me/dialogs/transcription");
+    expect(form.get("file")).toMatchObject({ type: "audio/webm", size: 5 });
+    expect(postBodies(mock, "/dialog-1/messages")).toHaveLength(0);
 });

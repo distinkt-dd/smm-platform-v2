@@ -330,6 +330,7 @@ describe('API диалогов и вложений (e2e)', () => {
       text: 'Спокойная палитра маникюра.',
       postGeneration: {
         kind: 'draft',
+        photoIds: [photoId],
         photos: [{ id: photoId, role: 'Обложка' }],
       },
     });
@@ -601,14 +602,17 @@ describe('API диалогов и вложений (e2e)', () => {
       'FILE',
     ]);
 
-    // Второе фото в одном сообщении не проходит: поле принимает одно фото.
-    await request(server())
+    const album = await request(server())
       .post(messagesPath(dialogId))
       .set('Authorization', auth)
       .field('clientId', randomUUID())
       .attach('photo', PNG, { filename: 'one.png', contentType: 'image/png' })
       .attach('photo', PNG, { filename: 'two.png', contentType: 'image/png' })
-      .expect(400);
+      .expect(201);
+    expect(album.body.attachments.map(({ fileName }: { fileName: string }) => fileName).sort()).toEqual([
+      'one.png',
+      'two.png',
+    ]);
 
     // Четвёртый файл в сообщении отклоняет multer.
     const fourFiles = request(server())

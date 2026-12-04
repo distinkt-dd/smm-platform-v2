@@ -20,6 +20,7 @@ import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
 import { TUserPublic } from '../../common/types/user.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { ATTACHMENT_LIMITS } from './attachment-rules.js';
 import { ChatService } from './chat.service.js';
 import { CreateDialogDto } from './dto/create-dialog.dto.js';
 import { CreateMessageDto } from './dto/create-message.dto.js';
@@ -37,16 +38,16 @@ const DIALOG_ID_PIPE = new ParseUUIDPipe({
 });
 
 /**
- * Файлы сообщения: одно фото и не больше трёх файлов. Лимит размера здесь —
+ * Файлы сообщения: до десяти фото и не больше трёх файлов. Лимит размера здесь —
  * верхний (20 МБ); отдельный лимит фото в 10 МБ проверяет сервис, чтобы
  * вернуть понятный текст вместо ошибки multer.
  */
 const MESSAGE_FILES_INTERCEPTOR = FileFieldsInterceptor(
   [
-    { name: 'photo', maxCount: 1 },
+    { name: 'photo', maxCount: ATTACHMENT_LIMITS.photosPerDialog },
     { name: 'files', maxCount: 3 },
   ],
-  { limits: { fileSize: 20 * 1024 * 1024, files: 4 } },
+  { limits: { fileSize: 20 * 1024 * 1024, files: ATTACHMENT_LIMITS.photosPerDialog + ATTACHMENT_LIMITS.filesPerMessage } },
 );
 
 /** Поля файла, которые нужны сервису: multer держит содержимое в памяти. */
@@ -145,7 +146,7 @@ export class ChatController {
       id,
       dto,
       {
-        photo: uploads?.photo?.[0] ? toUpload(uploads.photo[0]) : undefined,
+        photos: (uploads?.photo ?? []).map(toUpload),
         files: (uploads?.files ?? []).map(toUpload),
       },
     );

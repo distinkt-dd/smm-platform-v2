@@ -6,7 +6,7 @@ import {
 	updateVkConnection,
 	type VkConnectionStatus,
 } from '../../entities/vk-connection/api'
-import { Button } from '../../shared/ui'
+import { Button, LoadingSkeleton } from '../../shared/ui'
 import { ConfirmationDialog } from '../../shared/ui/confirmation-dialog'
 
 const secondaryButton =
@@ -113,9 +113,10 @@ export function VkConnection() {
 		>
 			<h2 id={titleId}>ВКонтакте</h2>
 			{!status && busy && (
-				<p role="status" className="text-ink-muted">
-					Проверяем подключение…
-				</p>
+				<LoadingSkeleton
+					label="Проверяем подключение…"
+					blocks={["h-5 w-40", "h-12 w-32"]}
+				/>
 			)}
 			{status && !status.configured && (
 				<p className="text-ink-muted">Подключение ВКонтакте пока недоступно.</p>

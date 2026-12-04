@@ -141,7 +141,7 @@ describe("chat API", () => {
             sendMessage("dialog-1", {
                 clientId,
                 text: "  Привет  ",
-                photo: file("photo.png", "image/png"),
+                photos: [file("first.png", "image/png"), file("second.png", "image/png")],
                 files: [file("brief.pdf", "application/pdf")],
             }),
         ).resolves.toEqual(message);
@@ -155,7 +155,9 @@ describe("chat API", () => {
         const form = options.body as FormData;
         expect(form.get("text")).toBe("Привет");
         expect(form.get("clientId")).toBe(clientId);
-        expect((form.get("photo") as File).name).toBe("photo.png");
+        expect((form.getAll("photo") as File[]).map((photo) => photo.name)).toEqual([
+            "first.png", "second.png",
+        ]);
         expect((form.getAll("files") as File[]).map((item) => item.name)).toEqual([
             "brief.pdf",
         ]);
@@ -169,6 +171,7 @@ describe("chat API", () => {
         await sendMessage("dialog-1", {
             clientId,
             text: "   ",
+            photos: [],
             files: [file("brief.pdf", "application/pdf")],
         });
 
@@ -182,12 +185,13 @@ describe("chat API", () => {
         vi.stubGlobal("fetch", fetchMock);
 
         await expect(
-            sendMessage("dialog-1", { clientId, text: "   ", files: [] }),
+            sendMessage("dialog-1", { clientId, text: "   ", photos: [], files: [] }),
         ).rejects.toBeInstanceOf(ValidationError);
         await expect(
             sendMessage("dialog-1", {
                 clientId,
                 text: "а".repeat(2001),
+                photos: [],
                 files: [],
             }),
         ).rejects.toBeInstanceOf(ValidationError);

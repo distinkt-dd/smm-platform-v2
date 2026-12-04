@@ -179,6 +179,7 @@ describe("состояние диалога", () => {
             dialogId: dialog.id,
             clientId: "client-1",
             text: "Ещё",
+            photos: [],
             files: [],
         };
 
@@ -201,6 +202,7 @@ describe("состояние диалога", () => {
             dialogId: dialog.id,
             clientId: "client-1",
             text: "Ещё",
+            photos: [],
             files: [],
         };
 
@@ -225,6 +227,7 @@ describe("состояние диалога", () => {
             dialogId: dialog.id,
             clientId: "client-1",
             text: "Ещё",
+            photos: [],
             files: [],
         };
 

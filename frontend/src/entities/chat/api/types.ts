@@ -34,7 +34,7 @@ export type Attachment = {
 
 export type PostGeneration =
     | { kind: "clarification" }
-    | { kind: "draft"; photos: { id: string; role: string }[] };
+    | { kind: "draft"; photoIds?: string[]; photos: { id: string; role: string }[] };
 
 /** Поля сообщения, которые видит клиент. */
 export type ChatMessage = {
@@ -57,6 +57,6 @@ export type DialogRequest = {
 export type SendMessageRequest = {
     clientId: string;
     text: string;
-    photo?: File;
+    photos: File[];
     files: File[];
 };

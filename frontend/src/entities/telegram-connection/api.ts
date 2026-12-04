@@ -40,6 +40,6 @@ export function updateTelegram(
   return post<TelegramStatus>(action, chatId ? { chatId } : {});
 }
 
-export function publishTelegram(chatId: string, id: string, text: string) {
-  return post<Publication>("publish", { chatId, id, text });
+export function publishTelegram(chatId: string, id: string, text: string, media?: { dialogId: string; photoIds: string[] }) {
+  return post<Publication>("publish", { chatId, id, text, ...media });
 }

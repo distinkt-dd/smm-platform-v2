@@ -318,14 +318,15 @@ describe('ChatService', () => {
     );
   });
 
-  it('отклоняет второе фото в сообщении', async () => {
+  it('отклоняет одиннадцать фото в сообщении', async () => {
+    const files = Array.from({ length: 11 }, (_, i) => ({ ...PHOTO, fileName: `photo-${i}.png` }));
     await expect(
       service.sendMessage(USER_ID, DIALOG_ID, { clientId: CLIENT_ID }, {
-        files: [PHOTO, { ...PHOTO, fileName: 'second.png' }],
+        files,
       }),
     ).rejects.toMatchObject({
       status: 400,
-      message: 'К сообщению можно прикрепить только одно фото!',
+      message: 'В диалоге уже 10 фото-референсов — больше прикрепить нельзя!',
     });
 
     expect(attachmentsService.saveUploads).not.toHaveBeenCalled();

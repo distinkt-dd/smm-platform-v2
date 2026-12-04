@@ -44,8 +44,11 @@ export class TelegramProvider {
         `https://api.telegram.org/bot${this.token}/${method}`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
+          headers:
+            body instanceof FormData
+              ? undefined
+              : { 'Content-Type': 'application/json' },
+          body: body instanceof FormData ? body : JSON.stringify(body),
           signal: AbortSignal.timeout(timeout),
         },
       );

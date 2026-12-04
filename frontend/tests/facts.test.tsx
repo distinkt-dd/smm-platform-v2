@@ -13,6 +13,7 @@ import { createAppStore } from "../src/app/store";
 import { ProfilePage } from "../src/pages/profile/ProfilePage";
 
 vi.mock('../src/widgets/profile/VkConnection', () => ({ VkConnection: () => null }))
+vi.mock('../src/widgets/profile/TelegramConnection', () => ({ TelegramConnection: () => null }))
 import { updateFact, createFact } from "../src/entities/profile";
 const profile = {
     id: "p1",

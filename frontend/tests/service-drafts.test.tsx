@@ -7,6 +7,7 @@ import { expireSession, loginThunk } from "../src/entities/auth";
 import { ProfilePage } from "../src/pages/profile/ProfilePage";
 
 vi.mock('../src/widgets/profile/VkConnection', () => ({ VkConnection: () => null }))
+vi.mock('../src/widgets/profile/TelegramConnection', () => ({ TelegramConnection: () => null }))
 
 const user = { id: "u1", email: "user@example.com", createdAt: "2026-01-01" };
 const service = { id: "s1", title: "Стрижка", description: "Описание" };

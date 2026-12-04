@@ -32,7 +32,7 @@ export function Navigation() {
 					to={item.to}
 					end
 					className={({ isActive }) =>
-						`flex min-h-14 flex-1 items-center justify-center gap-3 rounded-control px-4 font-semibold phone:flex-none phone:justify-start ${isActive ? 'bg-surface-muted text-ink' : 'text-ink-muted hover:text-ink'}`
+						`motion-action flex min-h-14 flex-1 items-center justify-center gap-3 rounded-control px-4 font-semibold phone:flex-none phone:justify-start ${isActive ? 'bg-surface-muted text-ink' : 'text-ink-muted hover:text-ink'}`
 					}
 				>
 					<svg

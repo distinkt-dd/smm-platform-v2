@@ -223,7 +223,7 @@ export class PostGenerationService {
             dialogId,
             role: 'ASSISTANT',
             text: result.text,
-            postGeneration: result,
+            postGeneration: result.kind === 'draft' ? { ...result, photoIds } : result,
           },
           select: { id: true },
         });

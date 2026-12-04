@@ -7,7 +7,6 @@ import { z } from "zod";
 export const chatMessages = {
     textMax: "Текст сообщения не должен превышать 2000 символов!",
     textOrAttachment: "Добавьте текст или вложение!",
-    photoPerMessage: "К сообщению можно прикрепить только одно фото!",
     filesPerMessage: "К сообщению можно прикрепить не больше 3 файлов!",
     photoSize: "Фото не должно превышать 10 МБ!",
     fileSize: "Файл не должен превышать 20 МБ!",
@@ -24,7 +23,6 @@ export const chatMessages = {
 export const ATTACHMENT_LIMITS = {
     photoBytes: 10 * 1024 * 1024,
     fileBytes: 20 * 1024 * 1024,
-    photosPerMessage: 1,
     filesPerMessage: 3,
     photosPerDialog: 10,
     filesPerDialog: 3,

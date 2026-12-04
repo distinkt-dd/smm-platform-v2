@@ -6,6 +6,7 @@ import { createAppStore } from '../src/app/store'
 import { ProfilePage } from '../src/pages/profile/ProfilePage'
 
 vi.mock('../src/widgets/profile/VkConnection', () => ({ VkConnection: () => null }))
+vi.mock('../src/widgets/profile/TelegramConnection', () => ({ TelegramConnection: () => null }))
 
 afterEach(() => {
 	cleanup()

@@ -98,7 +98,7 @@ export const ChatFeed = ({ dialogId, messages }: ChatFeedProps) => {
                                 ? -1
                                 : undefined
                         }
-                        className={`flex min-w-0 flex-col gap-2 ${
+                        className={`motion-enter flex min-w-0 flex-col gap-2 ${
                             message.role === "USER"
                                 ? "items-end"
                                 : "items-start"
@@ -128,9 +128,11 @@ export const ChatFeed = ({ dialogId, messages }: ChatFeedProps) => {
                         )}
                         {message.postGeneration?.kind === "draft" && (
                             <GeneratedDraft
+                                dialogId={dialogId}
                                 messageId={message.id}
                                 initialText={message.text}
                                 photos={message.postGeneration.photos}
+                                photoIds={message.postGeneration.photoIds}
                                 attachments={messages.flatMap(
                                     (item) => item.attachments,
                                 )}

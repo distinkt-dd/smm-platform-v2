@@ -8,6 +8,7 @@ import { serviceSchema } from '../src/entities/services'
 import { ProfilePage } from '../src/pages/profile/ProfilePage'
 
 vi.mock('../src/widgets/profile/VkConnection', () => ({ VkConnection: () => null }))
+vi.mock('../src/widgets/profile/TelegramConnection', () => ({ TelegramConnection: () => null }))
 
 const profile = { id: 'profile-1', displayName: 'Анна', specialization: 'Стилист', about: null, confirmedFacts: [], services: [] }
 

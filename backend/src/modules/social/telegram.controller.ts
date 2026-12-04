@@ -9,7 +9,16 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 import type { Request } from 'express';
 import type { TUserPublic } from '../../common/types/user.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -24,6 +33,13 @@ class ChatDto {
 class PublishDto extends ChatDto {
   @IsUUID('4') id: string;
   @IsString() @MaxLength(4096) text: string;
+  @IsOptional() @IsUUID() dialogId?: string;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  photoIds?: string[];
 }
 
 @Controller('social/telegram')
@@ -67,6 +83,13 @@ export class TelegramController {
   publish(@Req() req: AuthenticatedRequest, @Body() dto: PublishDto) {
     const text = dto.text.trim();
     if (!text) throw new BadRequestException('Введите текст поста.');
-    return this.service.publish(req.user.id, dto.id, dto.chatId, text);
+    return this.service.publish(
+      req.user.id,
+      dto.id,
+      dto.chatId,
+      text,
+      dto.dialogId,
+      dto.photoIds ?? [],
+    );
   }
 }

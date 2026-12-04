@@ -8,16 +8,18 @@ import {
     type ChatRequestError,
 } from "../../entities/chat";
 import { Button, Textarea } from "../../shared/ui";
+import { VoiceInput } from "./VoiceInput";
 import { formatSize } from "./labels";
 
 export type SendMessagePayload = {
     text: string;
     clientId: string;
-    photo?: File;
+    photos: File[];
     files: File[];
 };
 
 type ChatComposerProps = {
+    dialogId: string;
     pending: boolean;
     error: ChatRequestError | null;
     /** Сколько фото-референсов и файлов ещё можно приложить к диалогу. */
@@ -36,6 +38,7 @@ type ChatComposerProps = {
  * проверяет их повторно и остаётся источником истины.
  */
 export const ChatComposer = ({
+    dialogId,
     pending,
     error,
     photosLeft,
@@ -43,7 +46,7 @@ export const ChatComposer = ({
     onSend,
 }: ChatComposerProps) => {
     const [draft, setDraft] = useState("");
-    const [photo, setPhoto] = useState<File | undefined>();
+    const [photos, setPhotos] = useState<File[]>([]);
     const [files, setFiles] = useState<File[]>([]);
     const [attachmentError, setAttachmentError] = useState<string | null>(null);
     const fileInput = useRef<HTMLInputElement>(null);
@@ -52,15 +55,15 @@ export const ChatComposer = ({
 
     const signature = [
         draft.trim(),
-        photo ? `${photo.name}:${photo.size}` : "",
+        ...photos.map((file) => `${file.name}:${file.size}:${file.lastModified}`),
         ...files.map((file) => `${file.name}:${file.size}`),
     ].join("|");
-    const hasAttachment = Boolean(photo) || files.length > 0;
+    const hasAttachment = photos.length > 0 || files.length > 0;
     const canSend = (draft.trim().length > 0 || hasAttachment) && !pending;
 
     const submit = async () => {
         const text = draft.trim();
-        if (!text && !photo && files.length === 0) {
+        if (!text && photos.length === 0 && files.length === 0) {
             setAttachmentError(chatMessages.textOrAttachment);
             return;
         }
@@ -72,13 +75,13 @@ export const ChatComposer = ({
                 : createClientId();
         attempt.current = { signature, clientId };
 
-        const sent = await onSend({ text, clientId, photo, files });
+        const sent = await onSend({ text, clientId, photos, files });
         if (!sent) return;
 
         attempt.current = null;
         // Пока ждали ответ, текст могли дописать: очищаем только отправленное.
         setDraft((current) => (current.trim() === text ? "" : current));
-        setPhoto(undefined);
+        setPhotos([]);
         setFiles([]);
         setAttachmentError(null);
         if (fileInput.current) fileInput.current.value = "";
@@ -86,16 +89,12 @@ export const ChatComposer = ({
 
     const addFiles = (selected: File[]) => {
         const problems: string[] = [];
-        let nextPhoto = photo;
+        const nextPhotos = [...photos];
         const nextFiles = [...files];
 
         for (const file of selected) {
             if (isPhotoFile(file)) {
-                if (nextPhoto) {
-                    problems.push(chatMessages.photoPerMessage);
-                    continue;
-                }
-                if (photosLeft <= 0) {
+                if (nextPhotos.length >= photosLeft) {
                     problems.push(chatMessages.photosPerDialog);
                     continue;
                 }
@@ -103,7 +102,7 @@ export const ChatComposer = ({
                     problems.push(chatMessages.photoSize);
                     continue;
                 }
-                nextPhoto = file;
+                nextPhotos.push(file);
                 continue;
             }
 
@@ -111,7 +110,7 @@ export const ChatComposer = ({
                 problems.push(chatMessages.filesPerMessage);
                 continue;
             }
-            if (filesLeft <= 0) {
+            if (nextFiles.length >= filesLeft) {
                 problems.push(chatMessages.filesPerDialog);
                 continue;
             }
@@ -122,7 +121,7 @@ export const ChatComposer = ({
             nextFiles.push(file);
         }
 
-        setPhoto(nextPhoto);
+        setPhotos(nextPhotos);
         setFiles(nextFiles);
         setAttachmentError(problems.length > 0 ? problems.join("\n") : null);
     };
@@ -170,17 +169,17 @@ export const ChatComposer = ({
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={onKeyDown}
             />
-            {(photo || files.length > 0) && (
+            {(photos.length > 0 || files.length > 0) && (
                 <ul aria-label="Выбранные вложения" className="flex flex-wrap gap-2">
-                    {photo && (
-                        <li>
+                    {photos.map((photo, index) => (
+                        <li key={`${photo.name}:${photo.lastModified}:${index}`}>
                             <AttachmentChip
                                 name={photo.name}
                                 size={photo.size}
-                                onRemove={() => setPhoto(undefined)}
+                                onRemove={() => setPhotos((current) => current.filter((_, position) => position !== index))}
                             />
                         </li>
-                    )}
+                    ))}
                     {files.map((file) => (
                         <li key={`${file.name}:${file.size}`}>
                             <AttachmentChip
@@ -247,6 +246,13 @@ export const ChatComposer = ({
                         Референсы: {photosLeft} · файлы: {filesLeft}
                     </p>
                 </div>
+                <VoiceInput
+                    key={dialogId}
+                    disabled={pending}
+                    onTranscript={(text) =>
+                        setDraft((current) => [current.trimEnd(), text].filter(Boolean).join(" "))
+                    }
+                />
                 <Button type="submit" disabled={!canSend}>
                     {pending ? "Отправляем…" : "Отправить"}
                 </Button>

@@ -84,7 +84,7 @@ export const ProfileForm = ({ profile }: { profile: Profile | null }) => {
 
     return (
         <form
-            className="flex flex-col gap-6"
+            className="motion-enter flex flex-col gap-6"
             onSubmit={handleSubmit}
             noValidate
         >

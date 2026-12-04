@@ -14,7 +14,7 @@ import {
     type DialogSummary,
 } from "../../entities/chat";
 import { useAppDispatch, useAppSelector } from "../../shared/store";
-import { Button } from "../../shared/ui";
+import { Button, LoadingSkeleton } from "../../shared/ui";
 import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";
 import {
     ChatComposer,
@@ -51,6 +51,7 @@ export const ChatPage = () => {
     }, [dispatch]);
 
     const load = chat.requests.load;
+    const loading = load.status === "idle" || load.status === "pending";
     const ready = load.status === "fulfilled";
     const active =
         chat.dialogs.find((dialog) => dialog.id === chat.activeDialogId) ?? null;
@@ -114,11 +115,16 @@ export const ChatPage = () => {
     };
 
     const loadError = load.status === "rejected" ? load.error : null;
-    const list = (
+    const list = loading && chat.dialogs.length === 0 ? (
+        <LoadingSkeleton
+            label="Загружаем диалоги…"
+            blocks={["h-16 w-full", "h-16 w-full", "h-16 w-full"]}
+        />
+    ) : (
         <DialogList
             dialogs={chat.dialogs}
             activeDialogId={chat.activeDialogId}
-            disabled={busy || load.status === "pending"}
+            disabled={busy || loading}
             onCreate={openCreate}
             onSelect={selectDialog}
         />
@@ -170,10 +176,15 @@ export const ChatPage = () => {
                     )}
                 </div>
 
-                {load.status === "pending" && (
-                    <p role="status" className="text-caption text-ink-muted">
-                        Загружаем историю…
-                    </p>
+                {loading && (
+                    <LoadingSkeleton
+                        label="Загружаем историю…"
+                        blocks={[
+                            "h-16 w-2/3 max-w-80 self-end",
+                            "h-24 w-4/5 max-w-96",
+                            "h-12 w-1/2 max-w-64 self-end",
+                        ]}
+                    />
                 )}
                 {loadError && (
                     <div role="alert" className="flex flex-col gap-3">
@@ -223,6 +234,7 @@ export const ChatPage = () => {
                             )}
                         <div className="sticky bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))] z-0 bg-surface pt-3 phone:bottom-0">
                             <ChatComposer
+                                dialogId={active.id}
                                 pending={chat.requests.send.status === "pending"}
                                 error={chat.requests.send.error}
                                 photosLeft={

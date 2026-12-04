@@ -1,6 +1,7 @@
-import { Outlet } from 'react-router'
+import { Outlet, useLocation } from 'react-router'
 
 export const AuthLayout = () => {
+	const { pathname } = useLocation()
 	return (
 		<div className='flex flex-1'>
 			<div aria-hidden='true' className='pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-surface-muted max-phone:hidden' />
@@ -34,7 +35,7 @@ export const AuthLayout = () => {
 					Создано для самостоятельных бьюти-мастеров
 				</p>
 			</aside>
-			<div className='relative flex min-w-0 flex-1 items-center justify-center'>
+			<div key={pathname} className='motion-enter relative flex min-w-0 flex-1 items-center justify-center'>
 				<Outlet />
 			</div>
 		</div>

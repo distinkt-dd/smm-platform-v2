@@ -9,7 +9,6 @@ import type { UploadedAttachment } from './types/chat.js';
 export const ATTACHMENT_LIMITS = {
   photoBytes: 10 * 1024 * 1024,
   fileBytes: 20 * 1024 * 1024,
-  photosPerMessage: 1,
   filesPerMessage: 3,
   photosPerDialog: 10,
   filesPerDialog: 3,

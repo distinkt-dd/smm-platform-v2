@@ -76,6 +76,7 @@ export type UploadedAttachment = {
 /** Файлы сообщения: фото отдельным полем, остальные — списком. */
 export type MessageUploads = {
   photo?: UploadedAttachment;
+  photos?: UploadedAttachment[];
   files: UploadedAttachment[];
 };
 

@@ -20,7 +20,7 @@ type Props = {
 
 export function PostGenerationForm({ dialogId, messages, disabled }: Props) {
     const dispatch = useAppDispatch();
-    const [selected, setSelected] = useState<string[]>([]);
+    const [excluded, setExcluded] = useState<string[]>([]);
     const [pending, setPending] = useState(false);
     const [error, setError] = useState("");
     const attempt = useRef<GenerationRequest | null>(null);
@@ -31,6 +31,9 @@ export function PostGenerationForm({ dialogId, messages, disabled }: Props) {
     const photos = messages.flatMap(({ attachments }) =>
         attachments.filter(({ kind }) => kind === "PHOTO"),
     );
+    const selectedPhotos = photos.filter(({ id }) => !excluded.includes(id));
+    const selected = selectedPhotos.map(({ id }) => id);
+    const photosTooLarge = selectedPhotos.reduce((total, { size }) => total + size, 0) > 11 * 1024 * 1024;
     const hasBrief = messages.some(
         ({ role, text }) => role === "USER" && text.trim(),
     );
@@ -49,10 +52,10 @@ export function PostGenerationForm({ dialogId, messages, disabled }: Props) {
         setError("");
         let completed = false;
         try {
-            const expiresAt = Date.now() + 95_000;
+            const pollingDeadline = AbortSignal.timeout(95_000);
             let response = await requestPostGeneration(dialogId, body, signal);
             while (response.status === "pending") {
-                if (Date.now() >= expiresAt)
+                if (pollingDeadline.aborted)
                     throw new Error(
                         "Проверка заняла слишком много времени. Повторите запрос.",
                     );
@@ -113,12 +116,10 @@ export function PostGenerationForm({ dialogId, messages, disabled }: Props) {
                                         const checked =
                                             event.currentTarget.checked;
                                         attempt.current = null;
-                                        setSelected((previous) =>
+                                        setExcluded((previous) =>
                                             checked
-                                                ? [...previous, photo.id]
-                                                : previous.filter(
-                                                      (id) => id !== photo.id,
-                                                  ),
+                                                ? previous.filter((id) => id !== photo.id)
+                                                : [...previous, photo.id],
                                         );
                                     }}
                                 />
@@ -136,9 +137,9 @@ export function PostGenerationForm({ dialogId, messages, disabled }: Props) {
                 </fieldset>
             )}
             <p className="text-caption text-ink-muted">
-                Polza AI получит бриф, историю диалога, данные профиля и
-                выбранные фото.
+                Фото для Polza AI: {selected.length} из {photos.length}. Также отправятся бриф, история диалога и данные профиля.
             </p>
+            {photosTooLarge && <p role="alert">Для генерации выберите фото общим размером до 11 МБ.</p>}
             {error && (
                 <p role="alert" className="text-caption">
                     {error}
@@ -152,7 +153,7 @@ export function PostGenerationForm({ dialogId, messages, disabled }: Props) {
             <Button
                 className="self-start"
                 disabled={
-                    disabled || pending || (!hasBrief && selected.length === 0)
+                    disabled || pending || photosTooLarge || (!hasBrief && selected.length === 0)
                 }
                 onClick={() => void generate()}
             >

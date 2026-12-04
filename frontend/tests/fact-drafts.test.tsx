@@ -14,6 +14,7 @@ import { loginThunk } from "../src/entities/auth";
 import { ProfilePage } from "../src/pages/profile/ProfilePage";
 
 vi.mock('../src/widgets/profile/VkConnection', () => ({ VkConnection: () => null }))
+vi.mock('../src/widgets/profile/TelegramConnection', () => ({ TelegramConnection: () => null }))
 const user = { id: "u1", email: "user@example.com", createdAt: "2026-01-01" };
 const fact = { id: "f1", text: "Опыт 5 лет" };
 const profile = {

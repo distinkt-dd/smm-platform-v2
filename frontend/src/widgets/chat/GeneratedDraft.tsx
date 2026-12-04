@@ -3,18 +3,23 @@ import { attachmentUrl, type Attachment } from "../../entities/chat";
 import { createPostDraft } from "../../entities/post/api/create-draft";
 import { Button } from "../../shared/ui";
 import { ChatIconButton } from "./ChatIconButton";
+import { PublishDraft } from "./PublishDraft";
 
 type Props = {
+    dialogId: string;
     messageId: string;
     initialText: string;
     photos: { id: string; role: string }[];
+    photoIds?: string[];
     attachments: Attachment[];
 };
 
 export function GeneratedDraft({
+    dialogId,
     messageId,
     initialText,
     photos,
+    photoIds,
     attachments,
 }: Props) {
     const [text, setText] = useState(initialText);
@@ -22,6 +27,7 @@ export function GeneratedDraft({
     const [pending, setPending] = useState(false);
     const [saved, setSaved] = useState(false);
     const [error, setError] = useState("");
+    const [publishing, setPublishing] = useState(false);
     const saving = useRef(false);
 
     async function save() {
@@ -107,6 +113,20 @@ export function GeneratedDraft({
                         {pending ? "Сохраняем…" : "Сохранить как черновик"}
                     </Button>
                 </div>
+            )}
+            <Button className="self-start" disabled={pending || !text.trim()} onClick={() => setPublishing(true)}>
+                Опубликовать
+            </Button>
+            {publishing && (
+                <PublishDraft
+                    dialogId={dialogId}
+                    initialText={text}
+                    photos={attachments.filter(({ kind }) => kind === "PHOTO")}
+                    initialPhotoIds={photoIds === undefined && photos.length === 0
+                        ? undefined
+                        : [...new Set([...photos.map(({ id }) => id), ...(photoIds ?? [])])]}
+                    onClose={() => setPublishing(false)}
+                />
             )}
         </div>
     );

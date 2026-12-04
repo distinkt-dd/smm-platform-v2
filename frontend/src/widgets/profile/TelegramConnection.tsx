@@ -6,7 +6,7 @@ import {
   updateTelegram,
   type TelegramStatus,
 } from "../../entities/telegram-connection/api";
-import { Button } from "../../shared/ui";
+import { Button, LoadingSkeleton } from "../../shared/ui";
 import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";
 
 type Action =
@@ -129,7 +129,12 @@ export function TelegramConnection() {
       className="flex min-w-0 flex-col gap-4 border-t border-line pt-5"
     >
       <h2 id={titleId}>Telegram</h2>
-      {!status && !error && <p role="status">Проверяем подключение…</p>}
+      {!status && !error && (
+        <LoadingSkeleton
+          label="Проверяем подключение…"
+          blocks={["h-5 w-40", "h-12 w-32"]}
+        />
+      )}
       {!status && error && (
         <Button
           disabled={busy}

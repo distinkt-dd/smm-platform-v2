@@ -7,6 +7,7 @@ import { StorageModule } from '../storage/storage.module.js';
 import { AttachmentsController } from './attachments.controller.js';
 import { AttachmentsService } from './attachments.service.js';
 import { ChatController } from './chat.controller.js';
+import { TranscriptionController } from './transcription.controller.js';
 import { ChatService } from './chat.service.js';
 import { ChatRepository } from './repositories/chat.repository.js';
 
@@ -16,7 +17,12 @@ import { ChatRepository } from './repositories/chat.repository.js';
  */
 @Module({
   imports: [StorageModule],
-  controllers: [ChatController, AttachmentsController, GeneratePostController],
+  controllers: [
+    ChatController,
+    AttachmentsController,
+    GeneratePostController,
+    TranscriptionController,
+  ],
   providers: [
     ChatService,
     ChatRepository,

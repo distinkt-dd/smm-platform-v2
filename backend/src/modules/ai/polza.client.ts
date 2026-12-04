@@ -71,7 +71,7 @@ export class PolzaClient {
         await response.body?.cancel();
         throw new Error('Provider request failed');
       }
-      const result = await readCompletion(response);
+      const result = await readProviderResponse(response);
       const parsed = completion.parse(JSON.parse(result));
       return parsed.choices[0].message.content;
     } catch {
@@ -85,9 +85,57 @@ export class PolzaClient {
       );
     }
   }
+  async transcribe(audio: Blob, fileName: string): Promise<string> {
+    if (!this.apiKey) {
+      throw new ServiceUnavailableException(
+        'Диктовка не настроена: отсутствует ключ Polza AI.',
+      );
+    }
+
+    const body = new FormData();
+    body.set('file', audio, fileName);
+    body.set('model', 'openai/whisper-large-v3-turbo');
+    const signal = AbortSignal.timeout(this.timeoutMs);
+    let text: string;
+    try {
+      const response = await this.transport(
+        'https://polza.ai/api/v1/audio/transcriptions',
+        {
+          method: 'POST',
+          redirect: 'error',
+          signal,
+          headers: { Authorization: 'Bearer ' + this.apiKey },
+          body,
+        },
+      );
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error('Provider request failed');
+      }
+      const result = await readProviderResponse(response);
+      text = z
+        .object({ text: z.string().trim() })
+        .parse(JSON.parse(result)).text;
+    } catch {
+      if (signal.aborted) {
+        throw new GatewayTimeoutException(
+          'Распознавание заняло слишком много времени. Повторите запись.',
+        );
+      }
+      throw new BadGatewayException(
+        'Не удалось расшифровать запись. Попробуйте ещё раз.',
+      );
+    }
+    if (!text) {
+      throw new BadRequestException(
+        'Речь не распознана. Запишите голос ещё раз.',
+      );
+    }
+    return text;
+  }
 }
 
-async function readCompletion(response: Response): Promise<string> {
+async function readProviderResponse(response: Response): Promise<string> {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Empty response');
   const chunks: Uint8Array[] = [];

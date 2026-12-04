@@ -113,7 +113,7 @@ export async function sendMessage(
     if (!result.success) throw new ValidationError(result.errors);
 
     const text = result.data.text;
-    const attachments = [data.photo, ...data.files].filter(
+    const attachments = [...data.photos, ...data.files].filter(
         (file): file is File => file instanceof File,
     );
 
@@ -123,7 +123,7 @@ export async function sendMessage(
     const form = new FormData();
     form.set("clientId", data.clientId);
     if (text !== "") form.set("text", text);
-    if (data.photo) form.set("photo", data.photo);
+    for (const photo of data.photos) form.append("photo", photo);
     for (const file of data.files) form.append("files", file);
 
     return requireResponse(
@@ -137,4 +137,19 @@ export async function sendMessage(
 /** Адрес вложения по его `id`, если в ответе был только идентификатор. */
 export function attachmentPathById(attachmentId: string): string {
     return attachmentPath(attachmentId);
+}
+
+export function transcribeAudio(
+    audio: Blob,
+    signal: AbortSignal,
+): Promise<{ text: string }> {
+    const body = new FormData();
+    body.set("file", audio, "recording");
+    return requireResponse(
+        apiRequest<{ text: string }>(DIALOGS + "/transcription", {
+            method: "POST",
+            body,
+            signal,
+        }),
+    );
 }

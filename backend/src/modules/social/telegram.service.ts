@@ -7,8 +7,10 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
+import { openAsBlob } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { StorageService } from '../storage/storage.service.js';
 import {
   TelegramProvider,
   TelegramRejected,
@@ -43,6 +45,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly db: PrismaService,
     private readonly telegram: TelegramProvider,
+    private readonly storage: StorageService,
   ) {}
 
   onModuleInit() {
@@ -159,13 +162,23 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     return this.status(userId);
   }
 
-  async publish(userId: string, id: string, chatId: string, text: string) {
+  async publish(
+    userId: string,
+    id: string,
+    chatId: string,
+    text: string,
+    dialogId?: string,
+    photoIds: string[] = [],
+  ) {
     const existing = await this.db.telegramPublication.findFirst({
       where: { id, userId, chatId },
       select: { status: true, messageId: true },
     });
     if (existing) return existing;
     await this.check(userId, chatId);
+    const media = photoIds.length
+      ? await this.prepareMedia(userId, chatId, text, dialogId, photoIds)
+      : null;
     const reserved = await this.db.telegramPublication.createMany({
       data: { id, userId, chatId, status: 'UNKNOWN' },
       skipDuplicates: true,
@@ -182,12 +195,25 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     let status = 'UNKNOWN';
     let messageId: string | null = null;
     try {
-      const message = await this.telegram.call<{ message_id: number }>(
-        'sendMessage',
-        { chat_id: chatId, text },
-      );
-      status = 'PUBLISHED';
-      messageId = String(message.message_id);
+      type Message = { message_id: number };
+      const message = media
+        ? photoIds.length === 1
+          ? await this.telegram.call<Message>('sendPhoto', media, 60_000)
+          : (
+              await this.telegram.call<Message[]>(
+                'sendMediaGroup',
+                media,
+                60_000,
+              )
+            )[0]
+        : await this.telegram.call<Message>('sendMessage', {
+            chat_id: chatId,
+            text,
+          });
+      if (Number.isInteger(message?.message_id)) {
+        status = 'PUBLISHED';
+        messageId = String(message.message_id);
+      }
     } catch (error) {
       if (error instanceof TelegramRejected) status = 'REJECTED';
     }
@@ -196,6 +222,59 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       data: { status, messageId },
       select: { status: true, messageId: true },
     });
+  }
+
+  private async prepareMedia(
+    userId: string,
+    chatId: string,
+    text: string,
+    dialogId: string | undefined,
+    photoIds: string[],
+  ) {
+    if (!dialogId || Array.from(text).length > 1024) {
+      throw new BadRequestException(
+        'Для публикации фото нужен диалог и подпись до 1024 символов.',
+      );
+    }
+    const photos = await this.db.attachment.findMany({
+      where: {
+        id: { in: photoIds },
+        kind: 'PHOTO',
+        message: { dialogId, dialog: { userId } },
+      },
+      select: { id: true, storageKey: true, mimeType: true, fileName: true },
+    });
+    if (photos.length !== photoIds.length) {
+      throw new BadRequestException(
+        'Одно или несколько фото недоступны в этом диалоге.',
+      );
+    }
+    const byId = new Map(photos.map((photo) => [photo.id, photo]));
+    const form = new FormData();
+    form.set('chat_id', chatId);
+    const media = [];
+    for (const [index, id] of photoIds.entries()) {
+      const photo = byId.get(id)!;
+      const name = photoIds.length === 1 ? 'photo' : `photo${index}`;
+      try {
+        const file = await openAsBlob(this.storage.pathOf(photo.storageKey), {
+          type: photo.mimeType,
+        });
+        form.set(name, file, photo.fileName);
+      } catch {
+        throw new BadRequestException(
+          'Файл фото недоступен. Проверьте вложения диалога.',
+        );
+      }
+      media.push({
+        type: 'photo',
+        media: `attach://${name}`,
+        ...(index === 0 ? { caption: text } : {}),
+      });
+    }
+    if (photoIds.length === 1) form.set('caption', text);
+    else form.set('media', JSON.stringify(media));
+    return form;
   }
 
   private async poll() {

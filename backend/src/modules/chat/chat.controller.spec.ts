@@ -124,16 +124,18 @@ describe('ChatController', () => {
       title: 'Новое',
     });
 
-    await expect(controller.removeDialog(DIALOG_ID, request)).resolves.toBeUndefined();
+    await expect(
+      controller.removeDialog(DIALOG_ID, request),
+    ).resolves.toBeUndefined();
     expect(chatService.removeDialog).toHaveBeenCalledWith(USER_ID, DIALOG_ID);
   });
 
   it('читает историю по `:id`', async () => {
     chatService.listMessages.mockResolvedValue([MESSAGE]);
 
-    await expect(
-      controller.listMessages(DIALOG_ID, request),
-    ).resolves.toEqual([MESSAGE]);
+    await expect(controller.listMessages(DIALOG_ID, request)).resolves.toEqual([
+      MESSAGE,
+    ]);
     expect(chatService.listMessages).toHaveBeenCalledWith(USER_ID, DIALOG_ID);
   });
 
@@ -163,12 +165,14 @@ describe('ChatController', () => {
       DIALOG_ID,
       { clientId: CLIENT_ID },
       {
-        photo: {
-          buffer: expect.any(Buffer),
-          fileName: 'photo.png',
-          mimeType: 'image/png',
-          size: 1024,
-        },
+        photos: [
+          {
+            buffer: expect.any(Buffer),
+            fileName: 'photo.png',
+            mimeType: 'image/png',
+            size: 1024,
+          },
+        ],
         files: [
           {
             buffer: expect.any(Buffer),
@@ -203,7 +207,7 @@ describe('ChatController', () => {
       USER_ID,
       DIALOG_ID,
       { text: 'Повтор', clientId: CLIENT_ID },
-      { photo: undefined, files: [] },
+      { photos: [], files: [] },
     );
     expect(res.status).toHaveBeenCalledWith(200);
   });
@@ -305,7 +309,11 @@ describe('AttachmentsController', () => {
     );
 
     await expect(
-      controller.download(ATTACHMENT_ID, request, responseMock() as unknown as Response),
+      controller.download(
+        ATTACHMENT_ID,
+        request,
+        responseMock() as unknown as Response,
+      ),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
