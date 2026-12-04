@@ -178,6 +178,40 @@ describe('API диалогов и вложений (e2e)', () => {
       .expect(201);
   }
 
+  it('сохраняет правку сообщения владельца вместе с вложениями', async () => {
+    const token = await registerAndLogin();
+    const outsider = await registerAndLogin();
+    const { body: dialog } = await createDialog(token);
+    const { body: other } = await createDialog(token);
+    const { body: original } = await request(server())
+      .post(messagesPath(dialog.id))
+      .set('Authorization', `Bearer ${token}`)
+      .field('clientId', randomUUID())
+      .attach('photo', PNG, 'reference.png')
+      .expect(201);
+
+    const patch = (dialogId = dialog.id, auth = token) =>
+      request(server())
+        .patch(`${messagesPath(dialogId)}/${original.id}`)
+        .set('Authorization', `Bearer ${auth}`);
+
+    await patch(dialog.id, outsider).send({ text: 'Чужая правка' }).expect(404);
+    await patch(other.id).send({ text: 'Другой диалог' }).expect(404);
+    await patch().send({ text: '   ' }).expect(400);
+    await patch().send({ text: 'x'.repeat(2001) }).expect(400);
+
+    const { body: edited } = await patch()
+      .send({ text: '  Добавили описание  ' })
+      .expect(200);
+    expect(edited).toEqual({ ...original, text: 'Добавили описание' });
+
+    const { body: history } = await request(server())
+      .get(messagesPath(dialog.id))
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(history).toEqual([edited]);
+  });
+
   it('генерирует уточнение и черновик, проверяет владельца, фото и параллельный повтор', async () => {
     complete.mockReset();
     const token = await registerAndLogin();

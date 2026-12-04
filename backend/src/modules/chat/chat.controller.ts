@@ -23,6 +23,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { ChatService } from './chat.service.js';
 import { CreateDialogDto } from './dto/create-dialog.dto.js';
 import { CreateMessageDto } from './dto/create-message.dto.js';
+import { UpdateMessageDto } from './dto/update-message.dto.js';
 import { UpdateDialogDto } from './dto/update-dialog.dto.js';
 import type { UploadedAttachment } from './types/chat.js';
 
@@ -99,6 +100,22 @@ export class ChatController {
     @Req() req: Request & { user: TUserPublic },
   ) {
     return this.chatService.removeDialog(req.user.id, id);
+  }
+
+  @Patch(':id/messages/:messageId')
+  updateMessage(
+    @Param('id', DIALOG_ID_PIPE) id: string,
+    @Param(
+      'messageId',
+      new ParseUUIDPipe({
+        exceptionFactory: () => new NotFoundException('Сообщение не найдено!'),
+      }),
+    )
+    messageId: string,
+    @Body() dto: UpdateMessageDto,
+    @Req() req: Request & { user: TUserPublic },
+  ) {
+    return this.chatService.updateMessage(req.user.id, id, messageId, dto.text);
   }
 
   @Get(':id/messages')

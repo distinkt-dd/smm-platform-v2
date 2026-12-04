@@ -93,7 +93,7 @@ export function PostGenerationForm({ dialogId, messages, disabled }: Props) {
     return (
         <section
             aria-label="Подготовка поста"
-            className="flex flex-col gap-3 rounded-panel border border-line p-4"
+            className="flex flex-col gap-3 rounded-panel border border-line bg-surface-muted p-4"
         >
             {photos.length > 0 && (
                 <fieldset disabled={disabled || pending} className="min-w-0">
