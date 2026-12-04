@@ -18,6 +18,9 @@ model User {
   posts Post[]
   socialConnection SocialConnection?
   socialAttempts SocialAttempt[]
+  telegramConnection TelegramConnection?
+  telegramAttempt TelegramAttempt?
+  telegramPublications TelegramPublication[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -225,3 +228,41 @@ model SocialAttempt {
 
 
 
+
+model TelegramConnection {
+  userId String @id @map("user_id")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatId String @map("chat_id")
+  telegramUserId String @map("telegram_user_id")
+  title String
+  kind String
+
+  @@map("telegram_connections")
+}
+
+model TelegramAttempt {
+  userId String @id @map("user_id")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id Int @unique @default(autoincrement())
+  codeHash String @unique @map("code_hash")
+  telegramUserId String? @map("telegram_user_id")
+  chatId String? @map("chat_id")
+  title String?
+  kind String?
+  error String?
+  expiresAt DateTime @map("expires_at")
+
+  @@map("telegram_attempts")
+}
+
+model TelegramPublication {
+  id String @id
+  userId String @map("user_id")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatId String @map("chat_id")
+  status String
+  messageId String? @map("message_id")
+
+  @@index([userId])
+  @@map("telegram_publications")
+}

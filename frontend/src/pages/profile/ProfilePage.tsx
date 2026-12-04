@@ -7,6 +7,8 @@ import { ConfirmationDialog } from '../../shared/ui/confirmation-dialog'
 import { ProfileForm, ServicesList, FactsList } from '../../widgets/profile'
 import { VkConnection } from '../../widgets/profile/VkConnection'
 
+import { TelegramConnection } from '../../widgets/profile/TelegramConnection'
+
 export const ProfilePage = () => {
 	const dispatch = useAppDispatch()
 	const profile = useAppSelector(state => state.profile.profile)
@@ -53,6 +55,7 @@ export const ProfilePage = () => {
 				)}
 				{!loading && <ProfileForm key={profile?.id ?? 'new'} profile={profile} />}
 				<VkConnection />
+				<TelegramConnection />
 				<button type='button' className='min-h-12 self-start rounded-control border border-line px-5 font-semibold' onClick={() => {
 					dispatch(clearAuthFeedback({ operation: 'logout' }))
 					setConfirmLogout(true)

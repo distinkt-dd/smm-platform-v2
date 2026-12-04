@@ -17,7 +17,7 @@ export default defineConfig(({ command }) => {
       headers: { 'Referrer-Policy': 'strict-origin' },
       proxy: {
         '/api': {
-          target: 'http://127.0.0.1:3000',
+          target: process.env.VITE_DEV_API_TARGET ?? 'http://127.0.0.1:3000',
           rewrite: path => path.replace(/^\/api(?=\/|$)/, ''),
         },
       },
