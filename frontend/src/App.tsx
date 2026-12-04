@@ -10,6 +10,7 @@ import {
 	ProfilePage,
 	RegisterPage,
 } from './pages'
+import { CalendarPage } from './pages/calendar/CalendarPage'
 import { useAppDispatch, useAppSelector } from './shared/store'
 import { ProtectedRoute } from './shared/ui/protected-route/ProtectedRoute'
 
@@ -50,6 +51,7 @@ function App() {
 					}
 				>
 					<Route index element={<ChatPage />} />
+					<Route path='/calendar' element={<CalendarPage />} />
 					<Route path='/profile' element={<ProfilePage />} />
 				</Route>
 				<Route element={<AuthLayout />}>

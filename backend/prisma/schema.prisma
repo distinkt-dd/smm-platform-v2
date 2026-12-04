@@ -21,6 +21,7 @@ model User {
   telegramConnection TelegramConnection?
   telegramAttempt TelegramAttempt?
   telegramPublications TelegramPublication[]
+  scheduledPublications ScheduledPublication[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -265,4 +266,21 @@ model TelegramPublication {
 
   @@index([userId])
   @@map("telegram_publications")
+}
+model ScheduledPublication {
+  id String @id
+  userId String @map("user_id")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatId String @map("chat_id")
+  destination String
+  text String
+  dialogId String? @map("dialog_id")
+  photoIds String[] @default([]) @map("photo_ids")
+  scheduledAt DateTime @map("scheduled_at")
+  claimedAt DateTime? @map("claimed_at")
+  status String @default("SCHEDULED")
+
+  @@index([userId, scheduledAt])
+  @@index([status, scheduledAt])
+  @@map("scheduled_publications")
 }

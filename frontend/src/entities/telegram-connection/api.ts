@@ -43,3 +43,30 @@ export function updateTelegram(
 export function publishTelegram(chatId: string, id: string, text: string, media?: { dialogId: string; photoIds: string[] }) {
   return post<Publication>("publish", { chatId, id, text, ...media });
 }
+export type ScheduledPublication = {
+  id: string;
+  scheduledAt: string;
+  destination: string;
+  text: string;
+  status: "SCHEDULED" | "SENDING" | "PUBLISHED" | "REJECTED" | "UNKNOWN" | "CANCELLED";
+};
+
+export function scheduleTelegram(body: {
+  id: string;
+  chatId: string;
+  text: string;
+  dialogId: string;
+  photoIds: string[];
+  scheduledAt: string;
+}) {
+  return post<ScheduledPublication>("scheduled", body);
+}
+
+export function listScheduledTelegram(from: Date, to: Date) {
+  const range = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
+  return requireResponse(apiRequest<ScheduledPublication[]>(`${endpoint}/scheduled?${range}`));
+}
+
+export function cancelScheduledTelegram(id: string) {
+  return requireResponse(apiRequest<{ status: "CANCELLED" }>(`${endpoint}/scheduled/${id}`, { method: "DELETE" }));
+}

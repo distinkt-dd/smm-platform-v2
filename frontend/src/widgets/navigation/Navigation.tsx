@@ -9,7 +9,12 @@ const items = [
 		),
 	},
 	{
-		to: '/profile',
+        to: '/calendar',
+        label: 'Календарь',
+        icon: <path d="M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2-2v4m10-4v4M3 10h18" />,
+    },
+    {
+        to: '/profile',
 		label: 'Профиль',
 		icon: (
 			<>
@@ -32,7 +37,7 @@ export function Navigation() {
 					to={item.to}
 					end
 					className={({ isActive }) =>
-						`motion-action flex min-h-14 flex-1 items-center justify-center gap-3 rounded-control px-4 font-semibold phone:flex-none phone:justify-start ${isActive ? 'bg-surface-muted text-ink' : 'text-ink-muted hover:text-ink'}`
+						`motion-action flex min-h-14 flex-1 items-center flex-col justify-center gap-1 rounded-control px-1 text-caption font-semibold phone:flex-none phone:flex-row phone:justify-start phone:gap-3 phone:px-4 phone:text-base ${isActive ? 'bg-surface-muted text-ink' : 'text-ink-muted hover:text-ink'}`
 					}
 				>
 					<svg

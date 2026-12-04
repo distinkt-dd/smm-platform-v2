@@ -30,7 +30,7 @@ class ChatDto {
   @IsString() @Matches(/^-[1-9]\d{0,15}$/) chatId: string;
 }
 
-class PublishDto extends ChatDto {
+export class PublishDto extends ChatDto {
   @IsUUID('4') id: string;
   @IsString() @MaxLength(4096) text: string;
   @IsOptional() @IsUUID() dialogId?: string;

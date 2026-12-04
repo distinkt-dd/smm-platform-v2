@@ -12,6 +12,11 @@ import { EnvConfig } from '../src/common/configurations/env/env.service.js';
 import { PrismaService } from '../src/modules/prisma/prisma.service.js';
 import { findFreePort } from './support/free-port.js';
 
+import { ScheduledPublicationService } from '../src/modules/social/scheduled-publication.service.js';
+import { TelegramProvider } from '../src/modules/social/telegram.provider.js';
+
+import { TelegramService } from '../src/modules/social/telegram.service.js';
+
 const backend = fileURLToPath(new URL('..', import.meta.url));
 const path = '/social/vk';
 const origin = 'https://smm.local.test';
@@ -24,7 +29,7 @@ function cookie(headers: Record<string, unknown>, name: string) {
   return value.split(';')[0];
 }
 
-describe('Подключение VK ID (e2e)', () => {
+describe('Социальные сети (e2e)', () => {
   let app: INestApplication;
   let postgres: EmbeddedPostgres;
   let databaseUrl: string;
@@ -83,6 +88,158 @@ describe('Подключение VK ID (e2e)', () => {
     await postgres?.stop();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it('планирует отправку, изолирует календарь и восстанавливает обработку без дублей', async () => {
+    const client = request(app.getHttpServer());
+    const db = app.get(PrismaService);
+    const worker = app.get(ScheduledPublicationService);
+    const telegram = app.get(TelegramProvider);
+    const chatId = '-1001234567890';
+    const destination = vi.spyOn(telegram, 'destination').mockResolvedValue({
+      chatId,
+      title: 'Тестовый канал',
+      kind: 'channel',
+    });
+    const send = vi
+      .spyOn(telegram, 'call')
+      .mockResolvedValue({ message_id: 7 });
+
+    async function register(email: string) {
+      const credentials = { email, password: 'Password123' };
+      const registration = await client
+        .post('/auth/register')
+        .send(credentials)
+        .expect(201);
+      const session = await client
+        .post('/auth/login')
+        .send(credentials)
+        .expect(200);
+      return {
+        id: registration.body.id as string,
+        session: cookie(session.headers, 'access_token'),
+      };
+    }
+
+    try {
+      const owner = await register('calendar-owner@example.test');
+      const other = await register('calendar-other@example.test');
+      await db.telegramConnection.create({
+        data: {
+          userId: owner.id,
+          chatId,
+          telegramUserId: '123',
+          title: 'Тестовый канал',
+          kind: 'channel',
+        },
+      });
+      const endpoint = '/social/telegram/scheduled';
+      const scheduledAt = new Date(Date.now() + 60_000);
+      const payload = {
+        id: randomUUID(),
+        chatId,
+        text: 'Текст по расписанию',
+        scheduledAt: scheduledAt.toISOString(),
+      };
+      const schedule = (body: typeof payload) =>
+        client
+          .post(endpoint)
+          .set('Cookie', owner.session)
+          .set('Origin', origin)
+          .set('X-CSRF-Protection', '1')
+          .send(body);
+      const cancel = (session: string, id: string) =>
+        client
+          .delete(`${endpoint}/${id}`)
+          .set('Cookie', session)
+          .set('Origin', origin)
+          .set('X-CSRF-Protection', '1');
+      const list = (session: string) =>
+        client
+          .get(endpoint)
+          .set('Cookie', session)
+          .query({
+            from: new Date(scheduledAt.getTime() - 3_600_000).toISOString(),
+            to: new Date(scheduledAt.getTime() + 3_600_000).toISOString(),
+          });
+
+      await client.get(endpoint).expect(401);
+      await schedule({
+        ...payload,
+        scheduledAt: new Date(0).toISOString(),
+      }).expect(400);
+      await schedule({ ...payload, chatId: '-123' }).expect(409);
+      const created = await schedule(payload).expect(201);
+      expect(created.body).toMatchObject({
+        id: payload.id,
+        status: 'SCHEDULED',
+        destination: 'Тестовый канал',
+      });
+      await schedule(payload).expect(201, created.body);
+      await list(other.session).expect(200, []);
+      await list(owner.session).expect(200, [created.body]);
+      await cancel(other.session, payload.id).expect(409);
+      const cancelled = { ...payload, id: randomUUID() };
+      await schedule(cancelled).expect(201);
+      await cancel(owner.session, cancelled.id).expect(200, {
+        status: 'CANCELLED',
+      });
+
+      await worker.publishDue(new Date(scheduledAt.getTime() - 1));
+      expect(send).not.toHaveBeenCalled();
+      const secondWorker = new ScheduledPublicationService(
+        db,
+        app.get(TelegramService),
+      );
+      await Promise.all([
+        worker.publishDue(scheduledAt),
+        secondWorker.publishDue(scheduledAt),
+      ]);
+      expect(send).toHaveBeenCalledExactlyOnceWith('sendMessage', {
+        chat_id: chatId,
+        text: payload.text,
+      });
+      await cancel(owner.session, payload.id).expect(409);
+
+      // Simulate exit after recording Telegram's response but before updating the schedule.
+      await db.scheduledPublication.update({
+        where: { id: payload.id },
+        data: { status: 'SENDING', claimedAt: new Date(0) },
+      });
+      await worker.publishDue(scheduledAt);
+      expect(send).toHaveBeenCalledTimes(1);
+      const result = await list(owner.session).expect(200);
+      expect(result.body).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: payload.id, status: 'PUBLISHED' }),
+          expect.objectContaining({ id: cancelled.id, status: 'CANCELLED' }),
+        ]),
+      );
+
+      const timerJob = {
+        ...payload,
+        id: randomUUID(),
+        text: 'Обработка фоновым таймером',
+      };
+      await schedule(timerJob).expect(201);
+      await db.scheduledPublication.update({
+        where: { id: timerJob.id },
+        data: { scheduledAt: new Date() },
+      });
+      await vi.waitFor(
+        async () => {
+          const job = await db.scheduledPublication.findUnique({
+            where: { id: timerJob.id },
+          });
+          expect(job?.status).toBe('PUBLISHED');
+        },
+        { timeout: 12_000, interval: 100 },
+      );
+      expect(send).toHaveBeenCalledTimes(2);
+    } finally {
+      destination.mockRestore();
+      send.mockRestore();
+    }
   });
 
   it('проверяет сессию и браузер, подтверждает привязку отдельно и хранит токены зашифрованными', async () => {

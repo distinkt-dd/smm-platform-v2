@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { attachmentUrl, type Attachment } from "../../entities/chat";
-import { getTelegram, publishTelegram, type TelegramStatus } from "../../entities/telegram-connection/api";
+import { getTelegram, publishTelegram, scheduleTelegram, type ScheduledPublication, type TelegramStatus } from "../../entities/telegram-connection/api";
 import { getVkConnection, type VkConnectionStatus } from "../../entities/vk-connection/api";
 import { ApiHttpError } from "../../shared/api/api";
 import { Button, LoadingSkeleton } from "../../shared/ui";
@@ -34,6 +34,9 @@ export function PublishDraft({ dialogId, initialText, initialPhotoIds, photos, o
     const [result, setResult] = useState<Result>();
     const [error, setError] = useState("");
     const [copied, setCopied] = useState(false);
+    const [schedule, setSchedule] = useState(false);
+    const [dateTime, setDateTime] = useState("");
+    const [scheduled, setScheduled] = useState<ScheduledPublication>();
 
     useEffect(() => {
         const element = dialog.current;
@@ -60,20 +63,32 @@ export function PublishDraft({ dialogId, initialText, initialPhotoIds, photos, o
     const trimmed = text.trim();
     const limit = photoIds.length ? 1024 : 4096;
     const length = photoIds.length ? Array.from(trimmed).length : trimmed.length;
-    const locked = pending || retrying || result === "PUBLISHED" || result === "UNKNOWN";
+    const locked = Boolean(scheduled) || pending || retrying || result === "PUBLISHED" || result === "UNKNOWN";
     const orderedPhotos = [
         ...photoIds.flatMap((id) => photos.filter((photo) => photo.id === id)),
         ...photos.filter(({ id }) => !photoIds.includes(id)),
     ];
 
     async function send() {
-        if (!destination || !trimmed || length > limit || sending.current) return;
+        if (!destination || !trimmed || length > limit || scheduled || sending.current) return;
+        const chosenTime = new Date(dateTime);
+        if (schedule && !retrying && !(chosenTime.getTime() > Date.now())) {
+            setError("Выберите дату и время в будущем.");
+            return;
+        }
         sending.current = true;
         requestId.current ??= crypto.randomUUID();
         setPending(true);
         setRetrying(false);
         setError("");
         try {
+            if (schedule) {
+                setScheduled(await scheduleTelegram({
+                    id: requestId.current, chatId: destination.chatId, text: trimmed,
+                    dialogId, photoIds, scheduledAt: chosenTime.toISOString(),
+                }));
+                return;
+            }
             const publication = await publishTelegram(destination.chatId, requestId.current, trimmed, { dialogId, photoIds });
             setResult(publication.status);
             if (publication.status === "REJECTED") requestId.current = null;
@@ -114,7 +129,7 @@ export function PublishDraft({ dialogId, initialText, initialPhotoIds, photos, o
                 <h2 className="font-semibold">Публикация из диалога</h2>
                 <label className="flex flex-col gap-2">
                     Площадка
-                    <select className="rounded-control border border-line p-3" value={platform} disabled={pending}
+                    <select className="rounded-control border border-line p-3" value={platform} disabled={pending || retrying || Boolean(scheduled)}
                         onChange={(event) => {
                             setPlatform(event.currentTarget.value === "vk" ? "vk" : "telegram");
                             setError("");
@@ -172,13 +187,39 @@ export function PublishDraft({ dialogId, initialText, initialPhotoIds, photos, o
                         {result === "UNKNOWN" && <p role="alert">Telegram не подтвердил отправку. Проверьте чат перед новой публикацией.</p>}
                     </>
                 )}
+                {platform === "telegram" && destination && !scheduled && result !== "PUBLISHED" && result !== "UNKNOWN" && (
+                    <fieldset disabled={locked} className="flex min-w-0 flex-col gap-2">
+                        <label className="flex min-h-11 items-center gap-2">
+                            <input type="checkbox" checked={schedule} onChange={(event) => {
+                                setSchedule(event.currentTarget.checked);
+                                setResult(undefined);
+                                setError("");
+                            }} />
+                            Запланировать публикацию
+                        </label>
+                        {schedule && (
+                            <label className="flex flex-col gap-2">
+                                Дата и время ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+                                <input type="datetime-local" required value={dateTime}
+                                    className="w-full min-w-0 rounded-control border border-line p-3"
+                                    onChange={(event) => setDateTime(event.currentTarget.value)} />
+                            </label>
+                        )}
+                    </fieldset>
+                )}
+                {scheduled && (
+                    <p role="status">
+                        Публикация добавлена в расписание.{" "}
+                        <Link className="underline" to={`/calendar?date=${encodeURIComponent(scheduled.scheduledAt)}`}>Открыть календарь</Link>
+                    </p>
+                )}
                 {copied && platform === "vk" && <p role="status">Текст скопирован.</p>}
                 {error && <p role="alert">{error}</p>}
                 <div className="flex flex-wrap gap-2">
                     <Button disabled={pending} onClick={onClose}>Закрыть</Button>
-                    {platform === "telegram" && destination && result !== "PUBLISHED" && result !== "UNKNOWN" && (
+                    {platform === "telegram" && destination && !scheduled && result !== "PUBLISHED" && result !== "UNKNOWN" && (
                         <Button type="submit" disabled={pending || !trimmed || length > limit}>
-                            {pending ? "Отправляем…" : retrying ? "Повторить запрос" : "Опубликовать в Telegram"}
+                            {pending ? (schedule ? "Сохраняем…" : "Отправляем…") : retrying ? "Повторить запрос" : schedule ? "Добавить в расписание" : "Опубликовать в Telegram"}
                         </Button>
                     )}
                     {platform === "vk" && vkDestination && (
