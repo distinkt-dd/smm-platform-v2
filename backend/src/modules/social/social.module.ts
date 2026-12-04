@@ -8,9 +8,12 @@ import { TelegramController } from './telegram.controller.js';
 import { TelegramProvider } from './telegram.provider.js';
 import { TelegramService } from './telegram.service.js';
 
+import { ScheduledPublicationController } from './scheduled-publication.controller.js';
+import { ScheduledPublicationService } from './scheduled-publication.service.js';
+
 @Module({
   imports: [StorageModule],
-  controllers: [SocialController, TelegramController],
-  providers: [SocialService, VkProvider, TelegramService, TelegramProvider],
+  controllers: [SocialController, TelegramController, ScheduledPublicationController],
+  providers: [SocialService, VkProvider, TelegramService, TelegramProvider, ScheduledPublicationService],
 })
 export class SocialModule {}

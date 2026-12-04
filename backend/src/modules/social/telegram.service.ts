@@ -224,9 +224,8 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async prepareMedia(
+  async publicationPhotos(
     userId: string,
-    chatId: string,
     text: string,
     dialogId: string | undefined,
     photoIds: string[],
@@ -249,6 +248,17 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
         'Одно или несколько фото недоступны в этом диалоге.',
       );
     }
+    return photos;
+  }
+
+  private async prepareMedia(
+    userId: string,
+    chatId: string,
+    text: string,
+    dialogId: string | undefined,
+    photoIds: string[],
+  ) {
+    const photos = await this.publicationPhotos(userId, text, dialogId, photoIds);
     const byId = new Map(photos.map((photo) => [photo.id, photo]));
     const form = new FormData();
     form.set('chat_id', chatId);
