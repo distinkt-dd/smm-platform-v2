@@ -161,6 +161,30 @@ export class ChatRepository {
     return dialog ? dialog.messages : null;
   }
 
+  async updateUserMessage(
+    userId: string,
+    dialogId: string,
+    messageId: string,
+    text: string,
+  ): Promise<StoredMessage | null> {
+    try {
+      return await this.prismaService.message.update({
+        where: { id: messageId, dialogId, role: 'USER', dialog: { userId } },
+        data: { text },
+        select: MESSAGE_PUBLIC_SELECT,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      ) {
+        return null;
+      }
+
+      throw error;
+    }
+  }
+
   /** `null` — сообщения с таким `clientId` у диалога нет. */
   async findMessageByDialogAndClientId(
     dialogId: string,

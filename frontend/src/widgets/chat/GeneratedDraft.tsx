@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { attachmentUrl, type Attachment } from "../../entities/chat";
 import { createPostDraft } from "../../entities/post/api/create-draft";
 import { Button } from "../../shared/ui";
+import { ChatIconButton } from "./ChatIconButton";
 
 type Props = {
     messageId: string;
@@ -92,13 +93,12 @@ export function GeneratedDraft({
             ) : (
                 <div className="flex flex-wrap gap-2">
                     {!editing && (
-                        <Button
-                            className="border border-line bg-surface text-ink"
+                        <ChatIconButton
+                            icon="edit"
+                            label="Изменить текст черновика"
                             onClick={() => setEditing(true)}
                             disabled={pending}
-                        >
-                            Редактировать текст
-                        </Button>
+                        />
                     )}
                     <Button
                         disabled={pending || !text.trim()}

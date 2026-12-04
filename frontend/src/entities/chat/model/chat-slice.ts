@@ -45,6 +45,15 @@ const chatSlice = createSlice({
     name: "chat",
     initialState: createInitialChatState(),
     reducers: {
+        replaceMessage(
+            state,
+            action: PayloadAction<{ dialogId: string; message: ChatMessage }>,
+        ) {
+            const { dialogId, message } = action.payload;
+            if (state.activeDialogId !== dialogId) return;
+            const index = state.messages.findIndex(({ id }) => id === message.id);
+            if (index >= 0) state.messages[index] = message;
+        },
         addGeneratedMessage(
             state,
             action: PayloadAction<{ dialogId: string; message: ChatMessage }>,
@@ -318,6 +327,6 @@ const chatSlice = createSlice({
     },
 });
 
-export const { addGeneratedMessage, clearDialogForm, resetChat } =
+export const { addGeneratedMessage, clearDialogForm, replaceMessage, resetChat } =
     chatSlice.actions;
 export const chatReducer = chatSlice.reducer;

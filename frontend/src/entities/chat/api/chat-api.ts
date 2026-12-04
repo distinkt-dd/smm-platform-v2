@@ -82,6 +82,19 @@ export async function deleteDialog(dialogId: string): Promise<void> {
     await apiRequest(dialogPath(dialogId), { method: "DELETE" });
 }
 
+export function updateMessage(
+    dialogId: string,
+    messageId: string,
+    text: string,
+): Promise<ChatMessage> {
+    return requireResponse(
+        apiRequest<ChatMessage>(`${dialogMessages(dialogId)}/${messageId}`, {
+            method: "PATCH",
+            body: { text },
+        }),
+    );
+}
+
 export function listMessages(dialogId: string): Promise<ChatMessage[]> {
     return requireResponse(
         apiRequest<ChatMessage[]>(dialogMessages(dialogId), { method: "GET" }),

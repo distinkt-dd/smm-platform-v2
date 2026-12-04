@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ChatIconButton } from "../../widgets/chat/ChatIconButton";
 import { PostGenerationForm } from "../../widgets/chat/PostGenerationForm";
 import {
     ATTACHMENT_LIMITS,
@@ -130,7 +131,7 @@ export const ChatPage = () => {
                 {list}
             </aside>
             <div className="flex min-w-0 flex-1 flex-col gap-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
                     <div className="flex min-w-0 flex-col gap-2">
                         <button
                             type="button"
@@ -152,22 +153,19 @@ export const ChatPage = () => {
                         )}
                     </div>
                     {active && (
-                        <div className="flex flex-wrap gap-2">
-                            <Button
-                                className="min-h-12 border border-line bg-surface px-4 text-ink"
+                        <div className="flex shrink-0 gap-2">
+                            <ChatIconButton
+                                icon="edit"
+                                label="Изменить контекст диалога"
                                 onClick={() => openEdit(active)}
                                 disabled={busy}
-                            >
-                                Изменить
-                            </Button>
-                            <button
-                                type="button"
+                            />
+                            <ChatIconButton
+                                icon="delete"
+                                label="Удалить диалог"
                                 onClick={() => setDeleting(active)}
                                 disabled={busy}
-                                className="min-h-12 rounded-control border border-line px-4 font-semibold disabled:opacity-50"
-                            >
-                                Удалить
-                            </button>
+                            />
                         </div>
                     )}
                 </div>
@@ -204,18 +202,25 @@ export const ChatPage = () => {
                 )}
                 {ready && active && (
                     <>
-                        <ChatFeed messages={chat.messages} />
-                        {active.workType === "POST" && (
-                            <PostGenerationForm
-                                key={active.id}
-                                dialogId={active.id}
-                                messages={chat.messages}
-                                disabled={
-                                    busy ||
-                                    chat.requests.send.status === "pending"
-                                }
-                            />
-                        )}
+                        <ChatFeed
+                            key={`feed-${active.id}`}
+                            dialogId={active.id}
+                            messages={chat.messages}
+                        />
+                        {active.workType === "POST" &&
+                            chat.messages.some(
+                                ({ role }) => role === "USER",
+                            ) && (
+                                <PostGenerationForm
+                                    key={active.id}
+                                    dialogId={active.id}
+                                    messages={chat.messages}
+                                    disabled={
+                                        busy ||
+                                        chat.requests.send.status === "pending"
+                                    }
+                                />
+                            )}
                         <div className="sticky bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))] z-0 bg-surface pt-3 phone:bottom-0">
                             <ChatComposer
                                 pending={chat.requests.send.status === "pending"}

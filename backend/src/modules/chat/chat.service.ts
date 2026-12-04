@@ -99,6 +99,23 @@ export class ChatService {
     return await this.chatRepository.findDialogsByUserId(userId);
   }
 
+  async updateMessage(
+    userId: string,
+    dialogId: string,
+    messageId: string,
+    text: string,
+  ): Promise<ChatMessage> {
+    const message = await this.chatRepository.updateUserMessage(
+      userId,
+      dialogId,
+      messageId,
+      text,
+    );
+    if (!message) throw new NotFoundException('Сообщение не найдено!');
+
+    return toChatMessage(message);
+  }
+
   async listMessages(
     userId: string,
     dialogId: string,
