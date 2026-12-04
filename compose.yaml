@@ -12,6 +12,7 @@ services:
       SOCIAL_ENCRYPTION_KEY: ${SOCIAL_ENCRYPTION_KEY:-}
       POLZA_API_KEY: ${POLZA_API_KEY:-}
       POLZA_MODEL: ${POLZA_MODEL:-google/gemini-3.1-flash-lite}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       UPLOAD_DIR: /app/uploads
     volumes:
       - uploads:/app/uploads
