@@ -36,6 +36,7 @@ const MESSAGE_PUBLIC_SELECT = {
   id: true,
   role: true,
   text: true,
+  postGeneration: true,
   createdAt: true,
   attachments: {
     // Фото идут перед файлами: в ленте превью стоит первым, а вложения

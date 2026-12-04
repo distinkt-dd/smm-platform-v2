@@ -19,7 +19,7 @@ export type DialogSummary = {
     updatedAt: string;
 };
 
-/** Роль автора сообщения. Первая итерация создаёт только `USER`. */
+/** Роль автора сообщения. */
 export type MessageRole = "USER" | "ASSISTANT";
 
 /** Вложение сообщения; `url` — относительный путь защищённой выдачи. */
@@ -32,6 +32,10 @@ export type Attachment = {
     url: string;
 };
 
+export type PostGeneration =
+    | { kind: "clarification" }
+    | { kind: "draft"; photos: { id: string; role: string }[] };
+
 /** Поля сообщения, которые видит клиент. */
 export type ChatMessage = {
     id: string;
@@ -39,6 +43,7 @@ export type ChatMessage = {
     text: string;
     createdAt: string;
     attachments: Attachment[];
+    postGeneration?: PostGeneration;
 };
 
 /** Тело создания и изменения диалога: форма отправляет все три поля. */

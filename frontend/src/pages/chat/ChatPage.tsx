@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PostGenerationForm } from "../../widgets/chat/PostGenerationForm";
 import {
     ATTACHMENT_LIMITS,
     clearDialogForm,
@@ -204,6 +205,17 @@ export const ChatPage = () => {
                 {ready && active && (
                     <>
                         <ChatFeed messages={chat.messages} />
+                        {active.workType === "POST" && (
+                            <PostGenerationForm
+                                key={active.id}
+                                dialogId={active.id}
+                                messages={chat.messages}
+                                disabled={
+                                    busy ||
+                                    chat.requests.send.status === "pending"
+                                }
+                            />
+                        )}
                         <div className="sticky bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))] z-0 bg-surface pt-3 phone:bottom-0">
                             <ChatComposer
                                 pending={chat.requests.send.status === "pending"}

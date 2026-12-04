@@ -22,6 +22,14 @@ export class EnvConfig {
     return this.configService.getOrThrow('JWT_SECRET');
   }
 
+  get polzaApiKey(): string | undefined {
+    return this.configService.get('POLZA_API_KEY');
+  }
+
+  get polzaModel(): string {
+    return this.configService.getOrThrow('POLZA_MODEL');
+  }
+
   get uploadDir(): string {
     return this.configService.get<string>('UPLOAD_DIR') ?? './uploads';
   }

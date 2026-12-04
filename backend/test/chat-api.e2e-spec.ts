@@ -7,6 +7,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import request from 'supertest';
+import { PolzaClient } from '../src/modules/ai/polza.client.js';
 import { AppModule } from '../src/app.module.js';
 import { EnvConfig } from '../src/common/configurations/env/env.service.js';
 import { corsOptions } from '../src/common/configurations/env/cors.js';
@@ -96,6 +97,7 @@ function cookieToken(response: { headers: Record<string, unknown> }): string {
 describe('API диалогов и вложений (e2e)', () => {
   let app: INestApplication;
   let postgres: EmbeddedPostgres;
+  const complete = vi.fn<PolzaClient['complete']>();
 
   const uniqueEmail = () => `${randomUUID()}@example.com`;
 
@@ -122,6 +124,8 @@ describe('API диалогов и вложений (e2e)', () => {
     applyMigrations(databaseUrl);
 
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PolzaClient)
+      .useValue({ complete })
       .overrideProvider(EnvConfig)
       .useValue({ databaseUrl, jwtSecret: JWT_SECRET, uploadDir: UPLOAD_DIR })
       .compile();
@@ -173,6 +177,180 @@ describe('API диалогов и вложений (e2e)', () => {
       .send(body)
       .expect(201);
   }
+
+  it('генерирует уточнение и черновик, проверяет владельца, фото и параллельный повтор', async () => {
+    complete.mockReset();
+    const token = await registerAndLogin();
+    const outsider = await registerAndLogin();
+    const { body: dialog } = await createDialog(token, {
+      ...DIALOG_BODY,
+      workType: 'POST',
+    });
+    const { body: other } = await createDialog(token, {
+      ...DIALOG_BODY,
+      workType: 'POST',
+    });
+    const api = (dialogId: string, auth = token) =>
+      request(server())
+        .post(`${DIALOGS_PATH}/${dialogId}/post-generation`)
+        .set('Authorization', `Bearer ${auth}`);
+    const send = (dialogId: string) =>
+      request(server())
+        .post(messagesPath(dialogId))
+        .set('Authorization', `Bearer ${token}`)
+        .field('clientId', randomUUID());
+    const brief = 'Пост о цветовой палитре маникюра';
+    await send(dialog.id).field('text', brief).expect(201);
+
+    const draftEntered = Promise.withResolvers<void>();
+    const draftResponse = Promise.withResolvers<string>();
+    complete.mockResolvedValueOnce(
+      '{"kind":"clarification","text":"Какой тон выбрать?"}',
+    );
+    const textAttempt = { clientId: randomUUID(), photoIds: [] };
+    await api(dialog.id, outsider).send(textAttempt).expect(404);
+    await api(dialog.id).send(textAttempt).expect(200);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(complete).toHaveBeenCalledWith(
+      expect.stringContaining('JSON-объект'),
+      [
+        expect.objectContaining({
+          type: 'text',
+          text: expect.stringContaining(brief),
+        }),
+      ],
+    );
+
+    const { body: imageMessage } = await send(dialog.id)
+      .field('text', 'Спокойный тон. Возьми это фото для обложки.')
+      .attach('photo', PNG, { filename: 'cover.png', contentType: 'image/png' })
+      .expect(201);
+    const photoId: string = imageMessage.attachments[0].id;
+    const imageAttempt = { clientId: randomUUID(), photoIds: [photoId] };
+    await api(other.id).send(imageAttempt).expect(400);
+    expect(complete).toHaveBeenCalledTimes(1);
+    complete.mockImplementationOnce(async () => {
+      draftEntered.resolve();
+      return draftResponse.promise;
+    });
+
+    const first = api(dialog.id)
+      .send(imageAttempt)
+      .expect(200)
+      .then((response) => response);
+    const entered = await Promise.race([
+      draftEntered.promise.then(() => true),
+      first.then(() => false),
+    ]);
+    expect(entered).toBe(true);
+    try {
+      await api(dialog.id).send(imageAttempt).expect(202);
+      expect(complete).toHaveBeenCalledTimes(2);
+      expect(complete.mock.calls[1][1]).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'text',
+            text: expect.stringContaining('Какой тон выбрать?'),
+          }),
+          {
+            type: 'image_url',
+            image_url: {
+              url: `data:image/png;base64,${PNG.toString('base64')}`,
+            },
+          },
+        ]),
+      );
+    } finally {
+      draftResponse.resolve(
+        JSON.stringify({
+          kind: 'draft',
+          text: 'Спокойная палитра маникюра.',
+          photos: [{ id: photoId, role: 'Обложка' }],
+        }),
+      );
+      await first;
+    }
+    const original = await first;
+    const replay = await api(dialog.id).send(imageAttempt).expect(200);
+    expect(replay.body).toEqual(original.body);
+
+    const failed = { clientId: randomUUID(), photoIds: [] };
+    complete.mockResolvedValueOnce('{"kind":"draft","text":""}');
+    await api(dialog.id).send(failed).expect(502);
+    await api(dialog.id).send(failed).expect(409);
+    expect(complete).toHaveBeenCalledTimes(3);
+
+    const history = await request(server())
+      .get(messagesPath(dialog.id))
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(history.body.map(({ role }: { role: string }) => role)).toEqual([
+      'USER',
+      'ASSISTANT',
+      'USER',
+      'ASSISTANT',
+    ]);
+    expect(history.body[2].attachments[0].id).toBe(photoId);
+    expect(history.body[3]).toMatchObject({
+      id: original.body.messageId,
+      text: 'Спокойная палитра маникюра.',
+      postGeneration: {
+        kind: 'draft',
+        photos: [{ id: photoId, role: 'Обложка' }],
+      },
+    });
+  });
+
+  it('отклоняет генерацию для STORIES и удаляет незавершённую попытку вместе с диалогом', async () => {
+    complete.mockReset();
+    const token = await registerAndLogin();
+    const { body: stories } = await createDialog(token);
+    const { body: dialog } = await createDialog(token, {
+      ...DIALOG_BODY,
+      workType: 'POST',
+    });
+    const authorization = `Bearer ${token}`;
+    const attempt = { clientId: randomUUID(), photoIds: [] };
+    const generate = (id: string) =>
+      request(server())
+        .post(`${DIALOGS_PATH}/${id}/post-generation`)
+        .set('Authorization', authorization)
+        .send(attempt);
+
+    await generate(stories.id).expect(400);
+    expect(complete).not.toHaveBeenCalled();
+    await request(server())
+      .post(messagesPath(dialog.id))
+      .set('Authorization', authorization)
+      .send({ text: 'Текст брифа', clientId: randomUUID() })
+      .expect(201);
+
+    const entered = Promise.withResolvers<void>();
+    const completed = Promise.withResolvers<string>();
+    complete.mockImplementationOnce(async () => {
+      entered.resolve();
+      return completed.promise;
+    });
+    const pending = generate(dialog.id)
+      .expect(404)
+      .then((response) => response);
+    const started = await Promise.race([
+      entered.promise.then(() => true),
+      pending.then(() => false),
+    ]);
+    expect(started).toBe(true);
+    try {
+      await request(server())
+        .delete(`${DIALOGS_PATH}/${dialog.id}`)
+        .set('Authorization', authorization)
+        .expect(204);
+    } finally {
+      completed.resolve('{"kind":"draft","text":"Текст поста"}');
+      await pending;
+    }
+    await generate(dialog.id).expect(404);
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
 
   it('не открывает маршруты без сессии', async () => {
     await request(server()).get(DIALOGS_PATH).expect(401);

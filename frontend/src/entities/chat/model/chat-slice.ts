@@ -45,6 +45,23 @@ const chatSlice = createSlice({
     name: "chat",
     initialState: createInitialChatState(),
     reducers: {
+        addGeneratedMessage(
+            state,
+            action: PayloadAction<{ dialogId: string; message: ChatMessage }>,
+        ) {
+            const { dialogId, message } = action.payload;
+            if (
+                state.activeDialogId === dialogId &&
+                !state.messages.some(({ id }) => id === message.id)
+            ) {
+                state.messages.push(message);
+                state.messages.sort(
+                    (a, b) =>
+                        a.createdAt.localeCompare(b.createdAt) ||
+                        a.id.localeCompare(b.id),
+                );
+            }
+        },
         /** История принадлежит пользователю: при выходе и `401` она очищается. */
         resetChat: () => createInitialChatState(),
         /** Ошибка закрытой формы не должна висеть на следующем открытии. */
@@ -301,5 +318,6 @@ const chatSlice = createSlice({
     },
 });
 
-export const { clearDialogForm, resetChat } = chatSlice.actions;
+export const { addGeneratedMessage, clearDialogForm, resetChat } =
+    chatSlice.actions;
 export const chatReducer = chatSlice.reducer;

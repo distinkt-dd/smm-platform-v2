@@ -1,5 +1,6 @@
 import { attachmentUrl, type ChatMessage } from "../../entities/chat";
 import { formatSize } from "./labels";
+import { GeneratedDraft } from "./GeneratedDraft";
 
 const timeFormatter = new Intl.DateTimeFormat("ru-RU", {
     hour: "2-digit",
@@ -48,13 +49,28 @@ export const ChatFeed = ({ messages }: ChatFeedProps) => {
                 >
                     {message.role === "ASSISTANT" && (
                         <span className="text-label font-semibold">
-                            Ассистент
+                            {message.postGeneration?.kind === "clarification"
+                                ? "Уточнение"
+                                : message.postGeneration?.kind === "draft"
+                                  ? "Черновик поста"
+                                  : "Ассистент"}
                         </span>
                     )}
                     {message.text !== "" && (
                         <p className="max-w-prose whitespace-pre-wrap break-words rounded-panel bg-surface-muted px-4 py-3">
                             {message.text}
                         </p>
+                    )}
+                    {message.postGeneration?.kind === "draft" && (
+                        <GeneratedDraft
+                            key={message.id}
+                            messageId={message.id}
+                            initialText={message.text}
+                            photos={message.postGeneration.photos}
+                            attachments={messages.flatMap(
+                                (item) => item.attachments,
+                            )}
+                        />
                     )}
                     {message.attachments.length > 0 && (
                         <ul
