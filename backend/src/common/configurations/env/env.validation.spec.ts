@@ -19,6 +19,7 @@ describe('envSchema', () => {
     expect(result.data).toEqual({
       ...validEnv,
       PORT: 3000,
+      POLZA_MODEL: 'google/gemini-3.1-flash-lite',
       UPLOAD_DIR: './uploads',
     });
   });

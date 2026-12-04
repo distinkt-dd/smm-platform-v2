@@ -1,3 +1,4 @@
+import type { Prisma } from '../../../generated/prisma/client.js';
 import type {
   AttachmentKind,
   MessageRole,
@@ -32,6 +33,7 @@ export type ChatMessage = {
   id: string;
   role: MessageRole;
   text: string;
+  postGeneration?: Prisma.JsonValue;
   createdAt: Date;
   attachments: AttachmentSummary[];
 };
@@ -41,6 +43,7 @@ export type StoredMessage = {
   id: string;
   role: MessageRole;
   text: string;
+  postGeneration?: Prisma.JsonValue;
   createdAt: Date;
   attachments: Array<Omit<AttachmentSummary, 'url'>>;
 };

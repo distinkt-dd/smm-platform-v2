@@ -107,6 +107,7 @@ model Dialog {
   workType WorkType @default(POST) @map("work_type")
 
   messages Message[]
+  postGenerationAttempts PostGenerationAttempt[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -125,6 +126,7 @@ model Message {
   role MessageRole @default(USER)
   text String
 
+  postGeneration Json? @map("post_generation")
   attachments Attachment[]
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -132,6 +134,19 @@ model Message {
   @@unique([dialogId, clientId])
   @@index([dialogId, createdAt])
   @@map("messages")
+}
+
+model PostGenerationAttempt {
+  dialogId String @map("dialog_id")
+  clientId String @map("client_id")
+  contextHash String @map("context_hash")
+  dialog Dialog @relation(fields: [dialogId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+  failed Boolean @default(false)
+  messageId String? @map("message_id")
+
+  @@id([dialogId, clientId])
+  @@map("post_generation_attempts")
 }
 
 model Attachment {

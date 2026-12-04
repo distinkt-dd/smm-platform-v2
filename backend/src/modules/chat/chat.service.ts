@@ -260,8 +260,10 @@ function normalizeDescription(value: string | null | undefined): string | null {
 
 /** Вложение получает относительный путь: адрес API добавляет клиент. */
 function toChatMessage(message: StoredMessage): ChatMessage {
+  const { postGeneration, ...fields } = message;
   return {
-    ...message,
+    ...fields,
+    ...(postGeneration == null ? {} : { postGeneration }),
     attachments: message.attachments.map((attachment) => ({
       ...attachment,
       url: `/me/attachments/${attachment.id}`,

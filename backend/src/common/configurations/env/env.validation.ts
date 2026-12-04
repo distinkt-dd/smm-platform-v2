@@ -33,6 +33,8 @@ export const envSchema = z.object({
     .min(1, 'must be between 1 and 65535')
     .max(65535, 'must be between 1 and 65535')
     .default(3000),
+  POLZA_API_KEY: z.string().trim().optional(),
+  POLZA_MODEL: z.string().trim().min(1).default('google/gemini-3.1-flash-lite'),
   API_HOST: z.string().trim().min(1).optional(),
   // Каталог вложений: относительный путь считается от каталога запуска
   // backend, в Compose сюда смотрит именованный том.

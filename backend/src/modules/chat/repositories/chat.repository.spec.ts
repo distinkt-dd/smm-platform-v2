@@ -67,6 +67,7 @@ const MESSAGE_SELECT = {
   id: true,
   role: true,
   text: true,
+  postGeneration: true,
   createdAt: true,
   attachments: {
     select: {

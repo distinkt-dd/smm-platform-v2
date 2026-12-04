@@ -9,6 +9,10 @@ export {
     sendMessage,
     updateDialog,
 } from "./api/chat-api";
+export {
+    requestPostGeneration,
+    type GenerationRequest,
+} from "./api/post-generation-api";
 export { dialogFormMessages, dialogSchema } from "./api/dialog-schema";
 export {
     ATTACHMENT_LIMITS,
@@ -27,6 +31,7 @@ export type {
     WorkType,
 } from "./api/types";
 export {
+    addGeneratedMessage,
     chatReducer,
     clearDialogForm,
     createInitialChatState,
