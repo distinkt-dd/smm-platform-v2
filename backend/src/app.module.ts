@@ -10,6 +10,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { TokenModule } from './modules/token/token.module.js';
 import { ProfileModule } from './modules/profile/profile.module.js';
 import { ChatModule } from './modules/chat/chat.module.js';
+import { PostsModule } from './modules/posts/posts.module.js';
 import { SocialModule } from './modules/social/social.module.js';
 import { APP_GUARD } from '@nestjs/core';
 import { CsrfGuard } from './common/guards/csrf.guard.js';
@@ -28,6 +29,7 @@ import { CsrfGuard } from './common/guards/csrf.guard.js';
     TokenModule,
     ProfileModule,
     ChatModule,
+    PostsModule,
     SocialModule,
   ],
   controllers: [AppController],
